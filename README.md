@@ -50,6 +50,12 @@ Hoặc thêm nhóm mới:
 npm run poll:add-group -- --name "Nhóm 7" --project "Tên đề tài" --desc "Mô tả ngắn"
 ```
 
+Đồng bộ tự động cột `Tên nhóm` (unique) từ Google Sheet đã cấu hình trong `src/config.js`:
+
+```powershell
+npm run poll:sync-sheet
+```
+
 Nếu muốn đổi quy tắc MSSV, cổng mặc định hoặc tên đợt mẫu, chỉnh trực tiếp trong `src/config.js`.
 
 ### 4. Mở bình chọn

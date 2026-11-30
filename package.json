@@ -15,7 +15,8 @@
     "poll:close": "node src/cli.js close",
     "poll:results": "node src/cli.js results",
     "poll:export": "node src/cli.js export",
-    "poll:backup": "node src/cli.js backup"
+    "poll:backup": "node src/cli.js backup",
+    "poll:sync-sheet": "node src/cli.js sync-sheet"
   },
   "engines": {
     "node": ">=20.0.0"

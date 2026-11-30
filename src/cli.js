@@ -13,6 +13,7 @@ const {
   backupDatabase,
   getResultsSummary,
 } = require('./adminService');
+const { syncGroupsFromSheet } = require('./sheetSync');
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -65,6 +66,9 @@ Các lệnh:
 
   npm run poll:backup
       Sao lưu database SQLite an toàn (WAL backup API) vào thư mục backups/.
+
+  npm run poll:sync-sheet [-- --url "https://docs.google.com/spreadsheets/..." --poll 1]
+      Tự động lấy cột "Tên nhóm" (unique) từ Google Sheet và cập nhật vào đợt bình chọn.
 `);
 }
 
@@ -185,6 +189,22 @@ async function main() {
       case 'backup': {
         const out = await backupDatabase(db, config.paths.backupsDir);
         console.log(`Đã sao lưu database SQLite an toàn tại:\n  ${out.filePath}`);
+        break;
+      }
+
+      case 'sync-sheet': {
+        const sheetUrl = args.url || (config.googleSheet && config.googleSheet.url);
+        const columnName = args.column || (config.googleSheet && config.googleSheet.columnName) || 'Tên nhóm';
+        const out = await syncGroupsFromSheet(db, {
+          sheetUrl,
+          pollId: args.poll ? Number.parseInt(args.poll, 10) : undefined,
+          columnName,
+        });
+        console.log(
+          `Đã đồng bộ từ Google Sheet (${out.mode === 'replaced' ? 'cập nhật toàn bộ' : 'bổ sung nhóm mới'}) cho đợt #${out.pollId}:`
+        );
+        console.log(`  Tổng nhóm hiện có: ${out.totalGroups} | Thêm mới: ${out.added}`);
+        console.log(`  Danh sách nhóm: ${out.names.join(', ')}`);
         break;
       }
 

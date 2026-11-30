@@ -75,7 +75,8 @@ function openDatabase(dbFilePath) {
       project_title TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       display_order INTEGER NOT NULL DEFAULT 0,
-      UNIQUE (id, poll_id)
+      UNIQUE (id, poll_id),
+      UNIQUE (poll_id, name COLLATE NOCASE)
     );
 
     CREATE TABLE IF NOT EXISTS votes (
@@ -92,6 +93,7 @@ function openDatabase(dbFilePath) {
     );
 
     CREATE INDEX IF NOT EXISTS idx_groups_poll_order ON groups (poll_id, display_order, id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_poll_name_unique ON groups (poll_id, name COLLATE NOCASE);
     CREATE INDEX IF NOT EXISTS idx_votes_poll_group ON votes (poll_id, group_id);
   `);
 

@@ -16,6 +16,7 @@ const {
   exportVotesCsv,
   backupDatabase,
 } = require('../src/adminService');
+const { extractUniqueGroupNamesFromCsv, buildGoogleSheetCsvUrl } = require('../src/sheetSync');
 
 async function createTestEnv(overrides = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'group-voting-test-'));
@@ -451,6 +452,47 @@ test('7. Rate limit theo IP, chặn truy cập file nhạy cảm, giữ dữ li�
     assert.equal(seededAgain, false);
     assert.equal(reopenedDb.prepare('SELECT COUNT(*) AS cnt FROM polls').get().cnt, 1);
     assert.equal(reopenedDb.prepare('SELECT COUNT(*) AS cnt FROM votes').get().cnt, 3);
+  } finally {
+    await env.close();
+  }
+});
+
+test('8. Tên nhóm là unique trong cùng đợt và trích xuất cột Tên nhóm từ CSV Google Sheet', async () => {
+  const env = await createTestEnv();
+  try {
+    const poll = getLatestPoll(env.db);
+
+    // Không cho phép thêm nhóm trùng tên (không phân biệt hoa/thường)
+    assert.throws(() => {
+      addGroup(env.db, {
+        pollId: poll.id,
+        name: 'anti-antigravity',
+        projectTitle: 'Trùng tên',
+      });
+    });
+
+    // Kiểm tra chuyển đổi URL Google Sheet
+    const csvUrl = buildGoogleSheetCsvUrl(
+      'https://docs.google.com/spreadsheets/d/10jBJAt68jSR1cXLyDQuTV93GTu0tZ_9CfXqbzLTCAVg/edit?gid=0#gid=0'
+    );
+    assert.equal(
+      csvUrl,
+      'https://docs.google.com/spreadsheets/d/10jBJAt68jSR1cXLyDQuTV93GTu0tZ_9CfXqbzLTCAVg/export?format=csv&gid=0'
+    );
+
+    // Kiểm tra trích xuất cột "Tên nhóm" unique từ CSV có dòng lặp, ô trống, khác hoa thường
+    const sampleCsv = [
+      ',BẢNG ĐĂNG KÝ NHÓM,,,',
+      ',Khối nhóm,STT,Tên nhóm,Họ và tên',
+      ',Nhóm 1,1,Anti-Antigravity,Nguyễn A',
+      ',,2,  anti-antigravity  ,Trần B',
+      ',Nhóm 2,1,VETERAN,Lê C',
+      ',Nhóm 3,1,,Phạm D',
+      ',Nhóm 4,1,TopDev,Hoàng E',
+    ].join('\n');
+
+    const extracted = extractUniqueGroupNamesFromCsv(sampleCsv, 'Tên nhóm');
+    assert.deepEqual(extracted, ['Anti-Antigravity', 'VETERAN', 'TopDev']);
   } finally {
     await env.close();
   }

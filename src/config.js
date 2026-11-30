@@ -50,6 +50,12 @@ const config = {
     maxRequests: 10,
   },
 
+  // Nguồn Google Sheet công khai (chế độ "Ai có đường liên kết đều xem được") để đồng bộ tên nhóm qua CLI
+  googleSheet: {
+    url: 'https://docs.google.com/spreadsheets/d/10jBJAt68jSR1cXLyDQuTV93GTu0tZ_9CfXqbzLTCAVg/edit?gid=0#gid=0',
+    columnName: 'Tên nhóm',
+  },
+
   // Thông tin đợt mẫu được tạo tự động khi khởi tạo database lần đầu
   defaultPoll: {
     title: 'Bình chọn Nhóm Đồ án Xuất sắc - Học kỳ Fall 2026',
