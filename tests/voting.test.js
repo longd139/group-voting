@@ -94,12 +94,12 @@ async function postJson(url, body, headers = {}) {
 test('1. Seed mặc định đóng, mở bình chọn, gửi phiếu hợp lệ và chuẩn hóa dữ liệu', async () => {
   const env = await createTestEnv();
   try {
-    // Mặc định đợt mẫu đóng và có 6 nhóm, 0 phiếu
+    // Mặc định đợt mẫu đóng và có 5 nhóm, 0 phiếu
     let pollRes = await fetch(`${env.baseUrl}/api/poll`);
     let pollJson = await pollRes.json();
     assert.equal(pollRes.status, 200);
     assert.equal(pollJson.poll.status, 'closed');
-    assert.equal(pollJson.groups.length, 6);
+    assert.equal(pollJson.groups.length, 5);
     assert.equal(pollJson.results.totalVotes, 0);
 
     // Mở bình chọn

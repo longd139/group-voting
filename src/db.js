@@ -6,40 +6,34 @@ const Database = require('better-sqlite3');
 
 const SAMPLE_GROUPS = [
   {
-    name: 'Nhóm 1 - GreenCampus',
-    projectTitle: 'Ứng dụng phân loại rác thải thông minh trong khuôn viên trường',
-    description: 'Nhận diện loại rác qua camera điện thoại và gợi ý thùng rác gần nhất.',
+    name: 'Anti-Antigravity',
+    projectTitle: 'Anti-Antigravity',
+    description: '',
     displayOrder: 1,
   },
   {
-    name: 'Nhóm 2 - StudyMate',
-    projectTitle: 'Nền tảng ghép cặp học nhóm và chia sẻ tài liệu môn học',
-    description: 'Kết nối sinh viên cùng môn học, đặt lịch ôn tập và trao đổi ghi chú.',
+    name: 'VETERAN',
+    projectTitle: 'VETERAN',
+    description: '',
     displayOrder: 2,
   },
   {
-    name: 'Nhóm 3 - SafeBus',
-    projectTitle: 'Hệ thống theo dõi xe buýt đưa đón sinh viên theo thời gian thực',
-    description: 'Cập nhật vị trí xe, dự báo giờ đến trạm và gửi thông báo trễ chuyến.',
+    name: 'TopDev',
+    projectTitle: 'TopDev',
+    description: '',
     displayOrder: 3,
   },
   {
-    name: 'Nhóm 4 - MedQueue',
-    projectTitle: 'Đặt lịch khám và theo dõi hàng chờ tại phòng y tế trường học',
-    description: 'Giảm thời gian chờ đợi nhờ lấy số trực tuyến và nhắc lượt tự động.',
+    name: 'NuGit',
+    projectTitle: 'NuGit',
+    description: '',
     displayOrder: 4,
   },
   {
-    name: 'Nhóm 5 - VietSign',
-    projectTitle: 'Công cụ hỗ trợ dịch ngôn ngữ ký hiệu tiếng Việt cơ bản',
-    description: 'Chuyển đổi cử chỉ tay sang văn bản tiếng Việt để hỗ trợ giao tiếp.',
+    name: 'xelancobandap',
+    projectTitle: 'xelancobandap',
+    description: '',
     displayOrder: 5,
-  },
-  {
-    name: 'Nhóm 6 - FinTrack',
-    projectTitle: 'Trợ lý quản lý chi tiêu cá nhân dành cho sinh viên ở trọ',
-    description: 'Theo dõi tiền phòng, điện nước, ăn uống và cảnh báo vượt ngân sách.',
-    displayOrder: 6,
   },
 ];
 
