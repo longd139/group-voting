@@ -1,0 +1,457 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const baseConfig = require('../src/config');
+const { openDatabase, seedIfEmpty, getLatestPoll, getGroupsForPoll } = require('../src/db');
+const { createApp } = require('../src/app');
+const {
+  createPoll,
+  addGroup,
+  setPollManualClosed,
+  exportVotesCsv,
+  backupDatabase,
+} = require('../src/adminService');
+
+async function createTestEnv(overrides = {}) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'group-voting-test-'));
+  const dbPath = path.join(tempDir, 'data', 'voting.db');
+  const exportsDir = path.join(tempDir, 'exports');
+  const backupsDir = path.join(tempDir, 'backups');
+
+  const config = {
+    ...baseConfig,
+    paths: {
+      ...baseConfig.paths,
+      dbFile: dbPath,
+      exportsDir,
+      backupsDir,
+    },
+    rateLimit: {
+      windowMs: overrides.windowMs || 60_000,
+      maxRequests: overrides.maxRequests || 50,
+    },
+  };
+
+  let fakeNowMs = overrides.initialNowMs || Date.parse('2026-11-30T03:00:00.000Z');
+  let db = openDatabase(dbPath);
+  seedIfEmpty(db, config.defaultPoll);
+
+  const app = createApp({
+    db,
+    config,
+    nowProvider: () => fakeNowMs,
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  return {
+    tempDir,
+    dbPath,
+    exportsDir,
+    backupsDir,
+    get db() {
+      return db;
+    },
+    config,
+    baseUrl,
+    setNow(isoOrMs) {
+      fakeNowMs = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs);
+    },
+    reopenDb() {
+      if (db && db.open) db.close();
+      db = openDatabase(dbPath);
+      return db;
+    },
+    async close() {
+      await new Promise((resolve) => server.close(resolve));
+      if (db && db.open) db.close();
+      fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    },
+  };
+}
+
+async function postJson(url, body, headers = {}) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  return { status: res.status, data };
+}
+
+test('1. Seed mặc định đóng, mở bình chọn, gửi phiếu hợp lệ và chuẩn hóa dữ liệu', async () => {
+  const env = await createTestEnv();
+  try {
+    // Mặc định đợt mẫu đóng và có 6 nhóm, 0 phiếu
+    let pollRes = await fetch(`${env.baseUrl}/api/poll`);
+    let pollJson = await pollRes.json();
+    assert.equal(pollRes.status, 200);
+    assert.equal(pollJson.poll.status, 'closed');
+    assert.equal(pollJson.groups.length, 6);
+    assert.equal(pollJson.results.totalVotes, 0);
+
+    // Mở bình chọn
+    setPollManualClosed(env.db, { closed: false });
+    pollRes = await fetch(`${env.baseUrl}/api/poll`);
+    pollJson = await pollRes.json();
+    assert.equal(pollJson.poll.status, 'open');
+    // Chưa đóng bình chọn -> không trả kết quả
+    assert.equal(pollJson.results, null);
+
+    const targetGroupId = pollJson.groups[0].id;
+    const voteRes = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: '  Nguyễn   Thị   Ánh   Ngọc  ',
+      email: '  Ngoc.Nguyen+voting@FPT.EDU.VN ',
+      studentId: ' 001234se ',
+      groupId: targetGroupId,
+    });
+
+    assert.equal(voteRes.status, 201);
+    assert.equal(voteRes.data.ok, true);
+    assert.equal(voteRes.data.receipt.groupId, targetGroupId);
+
+    const saved = env.db.prepare('SELECT * FROM votes').get();
+    assert.equal(saved.full_name, 'Nguyễn Thị Ánh Ngọc');
+    assert.equal(saved.email, 'ngoc.nguyen+voting@fpt.edu.vn');
+    assert.equal(saved.student_id, '001234SE');
+  } finally {
+    await env.close();
+  }
+});
+
+test('2. Từ chối thiếu trường, sai định dạng, hoặc trường không hợp lệ', async () => {
+  const env = await createTestEnv();
+  try {
+    setPollManualClosed(env.db, { closed: false });
+    const groupId = getGroupsForPoll(env.db, getLatestPoll(env.db).id)[0].id;
+
+    // Thiếu họ tên
+    const r1 = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: '   ',
+      email: 'a@example.com',
+      studentId: 'SE180001',
+      groupId,
+    });
+    assert.equal(r1.status, 400);
+    assert.equal(r1.data.code, 'VALIDATION_ERROR');
+
+    // Sai email
+    const r2 = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Trần Văn B',
+      email: 'khong-phai-email',
+      studentId: 'SE180001',
+      groupId,
+    });
+    assert.equal(r2.status, 400);
+    assert.equal(r2.data.code, 'VALIDATION_ERROR');
+
+    // Sai MSSV (quá ngắn hoặc chứa ký tự đặc biệt)
+    const r3 = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Trần Văn B',
+      email: 'b@example.com',
+      studentId: 'S1!',
+      groupId,
+    });
+    assert.equal(r3.status, 400);
+    assert.equal(r3.data.code, 'VALIDATION_ERROR');
+
+    // Chứa trường lạ
+    const r4 = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Trần Văn B',
+      email: 'b@example.com',
+      studentId: 'SE180001',
+      groupId,
+      isAdmin: true,
+    });
+    assert.equal(r4.status, 400);
+    assert.equal(r4.data.code, 'VALIDATION_ERROR');
+  } finally {
+    await env.close();
+  }
+});
+
+test('3. Chống trùng email và MSSV sau khi chuẩn hóa, thông báo chung không lộ dữ liệu', async () => {
+  const env = await createTestEnv();
+  try {
+    setPollManualClosed(env.db, { closed: false });
+    const groups = getGroupsForPoll(env.db, getLatestPoll(env.db).id);
+
+    const first = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Lê Minh Quân',
+      email: 'Quan.Le@example.com',
+      studentId: '009988ab',
+      groupId: groups[0].id,
+    });
+    assert.equal(first.status, 201);
+
+    // Trùng email khác hoa/thường + khoảng trắng
+    const dupEmail = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Người Khác',
+      email: '  quan.le@EXAMPLE.com ',
+      studentId: 'SE999999',
+      groupId: groups[1].id,
+    });
+    assert.equal(dupEmail.status, 409);
+    assert.equal(dupEmail.data.code, 'DUPLICATE_VOTE');
+    assert.match(dupEmail.data.message, /Email hoặc MSSV này đã được sử dụng/);
+    assert.equal(dupEmail.data.message.includes('Lê Minh Quân'), false);
+
+    // Trùng MSSV khác hoa/thường + khoảng trắng
+    const dupStudentId = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Người Khác 2',
+      email: 'other@example.com',
+      studentId: ' 009988AB ',
+      groupId: groups[1].id,
+    });
+    assert.equal(dupStudentId.status, 409);
+    assert.equal(dupStudentId.data.code, 'DUPLICATE_VOTE');
+
+    const count = env.db.prepare('SELECT COUNT(*) AS cnt FROM votes').get().cnt;
+    assert.equal(count, 1);
+  } finally {
+    await env.close();
+  }
+});
+
+test('4. Hai request đồng thời cùng thông tin chỉ ghi đúng một phiếu', async () => {
+  const env = await createTestEnv();
+  try {
+    setPollManualClosed(env.db, { closed: false });
+    const groupId = getGroupsForPoll(env.db, getLatestPoll(env.db).id)[0].id;
+
+    const payload = {
+      fullName: 'Phạm Hoàng Nam',
+      email: 'nam.pham@example.com',
+      studentId: 'SE170111',
+      groupId,
+    };
+
+    const [resA, resB] = await Promise.all([
+      postJson(`${env.baseUrl}/api/votes`, payload),
+      postJson(`${env.baseUrl}/api/votes`, payload),
+    ]);
+
+    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [201, 409]);
+
+    const count = env.db.prepare('SELECT COUNT(*) AS cnt FROM votes').get().cnt;
+    assert.equal(count, 1);
+  } finally {
+    await env.close();
+  }
+});
+
+test('5. Từ chối nhóm không tồn tại hoặc thuộc đợt khác', async () => {
+  const env = await createTestEnv();
+  try {
+    const oldPoll = getLatestPoll(env.db);
+    const oldGroup = getGroupsForPoll(env.db, oldPoll.id)[0];
+
+    // Tạo đợt mới (đóng để thêm nhóm), thêm nhóm, rồi mở đợt mới
+    const newPoll = createPoll(env.db, { title: 'Đợt 2', openNow: false });
+    addGroup(env.db, { pollId: newPoll.id, name: 'Nhóm Đợt 2', projectTitle: 'Đề tài 2' });
+    setPollManualClosed(env.db, { pollId: newPoll.id, closed: false });
+
+    // Gửi groupId không tồn tại
+    const nonExistent = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Vũ Thu Hà',
+      email: 'ha.vu@example.com',
+      studentId: 'SE180555',
+      groupId: 999999,
+    });
+    assert.equal(nonExistent.status, 400);
+    assert.equal(nonExistent.data.code, 'INVALID_GROUP');
+
+    // Gửi groupId thuộc đợt cũ
+    const wrongPollGroup = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Vũ Thu Hà',
+      email: 'ha.vu@example.com',
+      studentId: 'SE180555',
+      groupId: oldGroup.id,
+    });
+    assert.equal(wrongPollGroup.status, 400);
+    assert.equal(wrongPollGroup.data.code, 'INVALID_GROUP');
+  } finally {
+    await env.close();
+  }
+});
+
+test('6. Kiểm tra thời gian mở/đóng ở backend và đồng hạng khi đóng', async () => {
+  const env = await createTestEnv({ initialNowMs: Date.parse('2026-11-30T08:00:00+07:00') });
+  try {
+    const poll = createPoll(env.db, {
+      title: 'Đợt có lịch',
+      opensAt: '2026-11-30 09:00',
+      closesAt: '2026-11-30 10:00',
+      openNow: true,
+    });
+    const g1 = addGroup(env.db, { pollId: poll.id, name: 'Nhóm A', projectTitle: 'Đề tài A' });
+    const g2 = addGroup(env.db, { pollId: poll.id, name: 'Nhóm B', projectTitle: 'Đề tài B' });
+
+    // Lúc 08:00 -> chưa mở
+    let pollJson = await (await fetch(`${env.baseUrl}/api/poll`)).json();
+    assert.equal(pollJson.poll.status, 'upcoming');
+    assert.equal(pollJson.results, null);
+
+    const earlyVote = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Nguyễn A',
+      email: 'a@example.com',
+      studentId: 'SE180001',
+      groupId: g1.id,
+    });
+    assert.equal(earlyVote.status, 403);
+    assert.equal(earlyVote.data.code, 'POLL_NOT_OPEN');
+
+    // Lúc 09:15 -> đang mở
+    env.setNow('2026-11-30T09:15:00+07:00');
+    const v1 = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Nguyễn A',
+      email: 'a@example.com',
+      studentId: 'SE180001',
+      groupId: g1.id,
+    });
+    const v2 = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Nguyễn B',
+      email: 'b@example.com',
+      studentId: 'SE180002',
+      groupId: g2.id,
+    });
+    assert.equal(v1.status, 201);
+    assert.equal(v2.status, 201);
+
+    // Chưa đóng -> không lộ kết quả
+    pollJson = await (await fetch(`${env.baseUrl}/api/poll`)).json();
+    assert.equal(pollJson.results, null);
+
+    // Lúc 10:00 -> đã đóng
+    env.setNow('2026-11-30T10:00:00+07:00');
+    const lateVote = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Nguyễn C',
+      email: 'c@example.com',
+      studentId: 'SE180003',
+      groupId: g1.id,
+    });
+    assert.equal(lateVote.status, 403);
+    assert.equal(lateVote.data.code, 'POLL_CLOSED');
+
+    pollJson = await (await fetch(`${env.baseUrl}/api/poll`)).json();
+    assert.equal(pollJson.poll.status, 'closed');
+    assert.equal(pollJson.results.totalVotes, 2);
+    assert.equal(pollJson.results.isTie, true);
+    assert.equal(pollJson.results.winners.length, 2);
+  } finally {
+    await env.close();
+  }
+});
+
+test('7. Rate limit theo IP, chặn truy cập file nhạy cảm, giữ dữ liệu khi khởi động lại, export CSV & backup', async () => {
+  const env = await createTestEnv({ maxRequests: 2 });
+  try {
+    setPollManualClosed(env.db, { closed: false });
+    const groupId = getGroupsForPoll(env.db, getLatestPoll(env.db).id)[0].id;
+
+    // 2 request đầu với cùng CF-Connecting-IP (qua loopback) -> được phép
+    const r1 = await postJson(
+      `${env.baseUrl}/api/votes`,
+      {
+        fullName: '=CMD("calc")',
+        email: 'csv1@example.com',
+        studentId: 'SE180101',
+        groupId,
+      },
+      { 'CF-Connecting-IP': '203.0.113.10' }
+    );
+    const r2 = await postJson(
+      `${env.baseUrl}/api/votes`,
+      {
+        fullName: 'Đỗ Hoàng Việt',
+        email: 'csv2@example.com',
+        studentId: 'SE180102',
+        groupId,
+      },
+      { 'CF-Connecting-IP': '203.0.113.10' }
+    );
+    assert.equal(r1.status, 201);
+    assert.equal(r2.status, 201);
+
+    // Request thứ 3 từ cùng IP -> bị rate limit 429
+    const r3 = await postJson(
+      `${env.baseUrl}/api/votes`,
+      {
+        fullName: 'Nguyễn Thứ Ba',
+        email: 'csv3@example.com',
+        studentId: 'SE180103',
+        groupId,
+      },
+      { 'CF-Connecting-IP': '203.0.113.10' }
+    );
+    assert.equal(r3.status, 429);
+    assert.equal(r3.data.code, 'RATE_LIMITED');
+
+    // IP khác vẫn gửi được bình thường (không khóa chung Wi-Fi)
+    const rOtherIp = await postJson(
+      `${env.baseUrl}/api/votes`,
+      {
+        fullName: 'Nguyễn Khác IP',
+        email: 'csv4@example.com',
+        studentId: 'SE180104',
+        groupId,
+      },
+      { 'CF-Connecting-IP': '203.0.113.11' }
+    );
+    assert.equal(rOtherIp.status, 201);
+
+    // Không truy cập được file nhạy cảm hay endpoint quản lý qua web
+    for (const forbiddenPath of [
+      '/data/voting.db',
+      '/src/config.js',
+      '/package.json',
+      '/api/export',
+      '/api/backup',
+      '/admin',
+    ]) {
+      const res = await fetch(`${env.baseUrl}${forbiddenPath}`);
+      assert.equal(res.status, 404, `Đáng lẽ phải 404 cho ${forbiddenPath}`);
+    }
+
+    // Export CSV (kiểm tra UTF-8 BOM và chống formula injection)
+    const csvResult = exportVotesCsv(env.db, env.exportsDir);
+    assert.equal(csvResult.rowCount, 3);
+    const csvBuffer = fs.readFileSync(csvResult.filePath);
+    assert.equal(csvBuffer[0], 0xef);
+    assert.equal(csvBuffer[1], 0xbb);
+    assert.equal(csvBuffer[2], 0xbf);
+    const csvText = csvBuffer.toString('utf8');
+    assert.match(csvText, /'=CMD/);
+    assert.match(csvText, /Đỗ Hoàng Việt/);
+
+    // Backup SQLite
+    const backupRes = await backupDatabase(env.db, env.backupsDir);
+    assert.equal(fs.existsSync(backupRes.filePath), true);
+    const backupDb = openDatabase(backupRes.filePath);
+    const backupVoteCount = backupDb.prepare('SELECT COUNT(*) AS cnt FROM votes').get().cnt;
+    assert.equal(backupVoteCount, 3);
+    backupDb.close();
+
+    // Khởi động lại DB: giữ nguyên dữ liệu và seedIfEmpty không nhân đôi
+    const reopenedDb = env.reopenDb();
+    const seededAgain = seedIfEmpty(reopenedDb, env.config.defaultPoll);
+    assert.equal(seededAgain, false);
+    assert.equal(reopenedDb.prepare('SELECT COUNT(*) AS cnt FROM polls').get().cnt, 1);
+    assert.equal(reopenedDb.prepare('SELECT COUNT(*) AS cnt FROM votes').get().cnt, 3);
+  } finally {
+    await env.close();
+  }
+});

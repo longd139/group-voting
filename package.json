@@ -1,0 +1,27 @@
+{
+  "name": "group-voting",
+  "version": "1.0.0",
+  "description": "Website bình chọn nhóm nội bộ chạy local với Express, SQLite (better-sqlite3) và Cloudflare Quick Tunnel",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/voting.test.js",
+    "cli": "node src/cli.js",
+    "poll:list": "node src/cli.js list",
+    "poll:create": "node src/cli.js create-poll",
+    "poll:add-group": "node src/cli.js add-group",
+    "poll:update-group": "node src/cli.js update-group",
+    "poll:open": "node src/cli.js open",
+    "poll:close": "node src/cli.js close",
+    "poll:results": "node src/cli.js results",
+    "poll:export": "node src/cli.js export",
+    "poll:backup": "node src/cli.js backup"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "express": "^4.21.2"
+  }
+}

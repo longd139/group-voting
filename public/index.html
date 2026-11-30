@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bình chọn Nhóm</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="card hero-card">
+        <div class="hero-top">
+          <span id="poll-status-badge" class="status-badge status-loading">Đang tải...</span>
+          <span class="timezone-note">Múi giờ: Asia/Ho_Chi_Minh (GMT+7)</span>
+        </div>
+        <h1 id="poll-title" class="poll-title">Đang tải thông tin đợt bình chọn...</h1>
+
+        <div class="time-grid" aria-label="Thời gian bình chọn">
+          <div class="time-item">
+            <span class="time-label">Thời gian mở:</span>
+            <strong id="poll-opens-at">—</strong>
+          </div>
+          <div class="time-item">
+            <span class="time-label">Thời gian đóng:</span>
+            <strong id="poll-closes-at">—</strong>
+          </div>
+        </div>
+
+        <section id="rules-section" class="rules-box" hidden>
+          <h2>Thể lệ bình chọn</h2>
+          <ul id="poll-rules-list" class="rules-list"></ul>
+        </section>
+
+        <div class="notice-box" role="note">
+          <strong>Lưu ý về thông tin &amp; giới hạn:</strong>
+          Thông tin họ tên, email và MSSV chỉ dùng để hạn chế bình chọn trùng lặp và giúp ban tổ chức đối soát nội bộ, không hiển thị công khai. Hệ thống chỉ hạn chế vote trùng theo thông tin tự khai báo, không xác minh danh tính hoặc quyền sở hữu email/MSSV.
+        </div>
+      </header>
+
+      <div id="global-alert" class="alert" role="alert" hidden></div>
+
+      <section id="already-voted-banner" class="card success-card" hidden>
+        <h2>Bạn đã gửi phiếu trên trình duyệt này</h2>
+        <p id="already-voted-detail"></p>
+        <p class="muted-note">
+          Mỗi người chỉ bình chọn một lần trong đợt này. Để bảo vệ quyền riêng tư, hệ thống không cung cấp chức năng tra cứu phiếu cá nhân.
+        </p>
+      </section>
+
+      <section id="results-section" class="card" hidden>
+        <div class="results-header">
+          <h2>Kết quả bình chọn</h2>
+          <span id="total-votes-badge" class="total-votes-pill">0 phiếu</span>
+        </div>
+        <p id="results-summary" class="results-summary"></p>
+        <div id="results-list" class="results-list"></div>
+      </section>
+
+      <form id="vote-form" class="card" novalidate hidden>
+        <section class="form-section">
+          <h2>1. Chọn một nhóm</h2>
+          <p class="section-hint">Chạm vào thẻ nhóm để chọn (mỗi phiếu chỉ chọn 1 nhóm).</p>
+          <div id="groups-list" class="groups-grid" role="radiogroup" aria-label="Danh sách nhóm"></div>
+          <p id="error-groupId" class="field-error" hidden></p>
+        </section>
+
+        <section class="form-section">
+          <h2>2. Thông tin người bình chọn</h2>
+          <div class="form-grid">
+            <div class="field-group">
+              <label for="fullName">Họ và tên <span class="required">*</span></label>
+              <input
+                id="fullName"
+                name="fullName"
+                type="text"
+                autocomplete="name"
+                maxlength="100"
+                placeholder="Ví dụ: Nguyễn Văn An"
+                required
+              />
+              <p id="error-fullName" class="field-error" hidden></p>
+            </div>
+
+            <div class="field-group">
+              <label for="email">Email <span class="required">*</span></label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autocomplete="email"
+                inputmode="email"
+                maxlength="254"
+                placeholder="Ví dụ: an.nguyen@example.edu.vn"
+                required
+              />
+              <p id="error-email" class="field-error" hidden></p>
+            </div>
+
+            <div class="field-group">
+              <label for="studentId">Mã số sinh viên (MSSV) <span class="required">*</span></label>
+              <input
+                id="studentId"
+                name="studentId"
+                type="text"
+                maxlength="30"
+                placeholder="Ví dụ: SE180123"
+                required
+              />
+              <p id="studentId-hint" class="field-hint"></p>
+              <p id="error-studentId" class="field-error" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <div id="form-feedback" class="alert" role="alert" hidden></div>
+
+        <div class="submit-row">
+          <button id="submit-btn" type="submit" class="btn btn-primary btn-lg">
+            Gửi phiếu bình chọn
+          </button>
+        </div>
+      </form>
+    </main>
+
+    <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+      <div class="dialog-content">
+        <h2 id="confirm-title">Xác nhận thông tin bình chọn</h2>
+        <p class="dialog-subtitle">
+          Vui lòng kiểm tra kỹ trước khi gửi. Phiếu đã gửi không thể chỉnh sửa hoặc xóa.
+        </p>
+        <dl class="confirm-summary">
+          <div>
+            <dt>Họ và tên</dt>
+            <dd id="confirm-fullName"></dd>
+          </div>
+          <div>
+            <dt>Email</dt>
+            <dd id="confirm-email"></dd>
+          </div>
+          <div>
+            <dt>MSSV</dt>
+            <dd id="confirm-studentId"></dd>
+          </div>
+          <div>
+            <dt>Nhóm đã chọn</dt>
+            <dd id="confirm-groupName" class="confirm-group-highlight"></dd>
+          </div>
+        </dl>
+        <div class="dialog-actions">
+          <button id="cancel-confirm-btn" type="button" class="btn btn-secondary">
+            Quay lại sửa
+          </button>
+          <button id="confirm-send-btn" type="button" class="btn btn-primary">
+            Xác nhận gửi phiếu
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>
