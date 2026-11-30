@@ -17,14 +17,23 @@
     totalVotesBadge: document.getElementById('total-votes-badge'),
     resultsSummary: document.getElementById('results-summary'),
     resultsList: document.getElementById('results-list'),
+    step1PromptCard: document.getElementById('step1-prompt-card'),
+    openIdentityBtn: document.getElementById('open-identity-btn'),
     voteForm: document.getElementById('vote-form'),
+    verifiedVoterSummary: document.getElementById('verified-voter-summary'),
+    changeVoterBtn: document.getElementById('change-voter-btn'),
     groupsList: document.getElementById('groups-list'),
+    formFeedback: document.getElementById('form-feedback'),
+    submitBtn: document.getElementById('submit-btn'),
+    identityDialog: document.getElementById('identity-dialog'),
+    identityForm: document.getElementById('identity-form'),
     fullNameInput: document.getElementById('fullName'),
     emailInput: document.getElementById('email'),
     studentIdInput: document.getElementById('studentId'),
     studentIdHint: document.getElementById('studentId-hint'),
-    formFeedback: document.getElementById('form-feedback'),
-    submitBtn: document.getElementById('submit-btn'),
+    identityFeedback: document.getElementById('identity-feedback'),
+    closeIdentityBtn: document.getElementById('close-identity-btn'),
+    identitySubmitBtn: document.getElementById('identity-submit-btn'),
     confirmDialog: document.getElementById('confirm-dialog'),
     confirmFullName: document.getElementById('confirm-fullName'),
     confirmEmail: document.getElementById('confirm-email'),
@@ -36,7 +45,9 @@
 
   let currentPoll = null;
   let currentGroups = [];
+  let verifiedVoter = null;
   let pendingPayload = null;
+  let isCheckingIdentity = false;
   let isSubmitting = false;
 
   function formatVietnamTime(isoString) {
@@ -269,19 +280,48 @@
     els.alreadyVotedDetail.textContent = `Bạn đã bình chọn cho "${savedVote.groupName}" lúc ${formatVietnamTime(savedVote.votedAt)}.`;
   }
 
-  function validateFormClientSide() {
+  function openIdentityPopup() {
+    clearFieldErrors();
+    setAlert(els.identityFeedback, null, '');
+    if (typeof els.identityDialog.showModal === 'function') {
+      if (!els.identityDialog.open) {
+        els.identityDialog.showModal();
+      }
+    }
+  }
+
+  function updateTwoStepVisibility() {
+    if (!currentPoll || currentPoll.status !== 'open') {
+      els.step1PromptCard.hidden = true;
+      els.voteForm.hidden = true;
+      return;
+    }
+
+    const savedVote = getSavedVote(currentPoll.id);
+    if (savedVote) {
+      els.step1PromptCard.hidden = true;
+      els.voteForm.hidden = true;
+      return;
+    }
+
+    if (verifiedVoter) {
+      els.step1PromptCard.hidden = true;
+      els.voteForm.hidden = false;
+      els.verifiedVoterSummary.textContent = `${verifiedVoter.fullName} • ${verifiedVoter.studentId} • ${verifiedVoter.email}`;
+    } else {
+      els.step1PromptCard.hidden = false;
+      els.voteForm.hidden = true;
+    }
+  }
+
+  function validateIdentityClientSide() {
     clearFieldErrors();
     const fieldErrors = {};
 
     const fullName = els.fullNameInput.value.trim().replace(/\s+/g, ' ');
     const email = els.emailInput.value.trim().toLowerCase();
     const studentId = els.studentIdInput.value.trim().toUpperCase();
-    const selectedRadio = els.voteForm.querySelector('input[name="groupId"]:checked');
-    const groupId = selectedRadio ? Number.parseInt(selectedRadio.value, 10) : null;
 
-    if (!groupId) {
-      fieldErrors.groupId = 'Vui lòng chọn một nhóm để bình chọn.';
-    }
     if (!fullName || fullName.length < 2) {
       fieldErrors.fullName = 'Vui lòng nhập họ và tên (tối thiểu 2 ký tự).';
     }
@@ -296,14 +336,98 @@
 
     if (Object.keys(fieldErrors).length > 0) {
       showFieldErrors(fieldErrors);
-      setAlert(els.formFeedback, 'error', 'Vui lòng kiểm tra lại các thông tin còn thiếu hoặc chưa đúng.');
+      setAlert(els.identityFeedback, 'error', 'Vui lòng kiểm tra lại các thông tin còn thiếu hoặc chưa đúng.');
+      return null;
+    }
+
+    setAlert(els.identityFeedback, null, '');
+    return { fullName, email, studentId };
+  }
+
+  function setIdentityCheckingState(checking) {
+    isCheckingIdentity = checking;
+    els.identitySubmitBtn.disabled = checking;
+    els.closeIdentityBtn.disabled = checking;
+    els.identitySubmitBtn.textContent = checking ? 'Đang kiểm tra...' : 'Kiểm tra & Tiếp tục';
+  }
+
+  async function checkIdentityStep1(identityPayload) {
+    setIdentityCheckingState(true);
+    setAlert(els.identityFeedback, null, '');
+
+    try {
+      const response = await fetch('/api/votes/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(identityPayload),
+      });
+
+      const data = await response.json().catch(() => null);
+
+      if (response.ok && data && data.ok) {
+        verifiedVoter = data.voter;
+        if (els.identityDialog.open) {
+          els.identityDialog.close();
+        }
+        updateTwoStepVisibility();
+        return;
+      }
+
+      const code = data && data.code ? data.code : '';
+      const message =
+        data && data.message ? data.message : 'Không thể kiểm tra thông tin. Vui lòng thử lại.';
+
+      if (code === 'VALIDATION_ERROR') {
+        showFieldErrors(data.fieldErrors);
+        setAlert(els.identityFeedback, 'error', message);
+      } else if (code === 'DUPLICATE_VOTE') {
+        setAlert(els.identityFeedback, 'error', message);
+      } else if (code === 'POLL_NOT_OPEN' || code === 'POLL_CLOSED') {
+        if (els.identityDialog.open) {
+          els.identityDialog.close();
+        }
+        await loadPoll();
+      } else if (response.status === 429 || code === 'RATE_LIMITED') {
+        setAlert(els.identityFeedback, 'warning', message);
+      } else {
+        setAlert(els.identityFeedback, 'error', message);
+      }
+    } catch (_networkErr) {
+      setAlert(
+        els.identityFeedback,
+        'error',
+        'Lỗi kết nối mạng. Thông tin bạn đã nhập vẫn được giữ nguyên, vui lòng thử lại.'
+      );
+    } finally {
+      setIdentityCheckingState(false);
+    }
+  }
+
+  function validateGroupSelectionClientSide() {
+    clearFieldErrors();
+    if (!verifiedVoter) {
+      openIdentityPopup();
+      return null;
+    }
+
+    const selectedRadio = els.voteForm.querySelector('input[name="groupId"]:checked');
+    const groupId = selectedRadio ? Number.parseInt(selectedRadio.value, 10) : null;
+
+    if (!groupId) {
+      showFieldErrors({ groupId: 'Vui lòng chọn một nhóm để bình chọn.' });
+      setAlert(els.formFeedback, 'error', 'Vui lòng chọn một nhóm trước khi gửi phiếu.');
       return null;
     }
 
     setAlert(els.formFeedback, null, '');
     const selectedGroup = currentGroups.find((g) => g.id === groupId);
     return {
-      payload: { fullName, email, studentId, groupId },
+      payload: {
+        fullName: verifiedVoter.fullName,
+        email: verifiedVoter.email,
+        studentId: verifiedVoter.studentId,
+        groupId,
+      },
       groupName: selectedGroup ? selectedGroup.name : '',
     };
   }
@@ -334,6 +458,7 @@
         saveVoteToLocalStorage(currentPoll.id, data.receipt);
         renderAlreadyVoted(data.receipt);
         els.voteForm.hidden = true;
+        els.step1PromptCard.hidden = true;
         setAlert(
           els.globalAlert,
           'success',
@@ -350,11 +475,10 @@
         showFieldErrors(data.fieldErrors);
         setAlert(els.formFeedback, 'error', message);
       } else if (code === 'DUPLICATE_VOTE') {
-        setAlert(els.formFeedback, 'error', message);
-      } else if (code === 'POLL_NOT_OPEN') {
-        setAlert(els.formFeedback, 'warning', message);
-        await loadPoll();
-      } else if (code === 'POLL_CLOSED') {
+        verifiedVoter = null;
+        updateTwoStepVisibility();
+        setAlert(els.globalAlert, 'error', message);
+      } else if (code === 'POLL_NOT_OPEN' || code === 'POLL_CLOSED') {
         setAlert(els.formFeedback, 'warning', message);
         await loadPoll();
       } else if (response.status === 429 || code === 'RATE_LIMITED') {
@@ -363,7 +487,6 @@
         setAlert(els.formFeedback, 'error', message);
       }
     } catch (_networkErr) {
-      // Lỗi mạng: giữ nguyên thông tin đã nhập để người dùng thử lại
       setAlert(
         els.formFeedback,
         'error',
@@ -409,12 +532,12 @@
 
       if (currentPoll.status === 'open') {
         els.resultsSection.hidden = true;
-        if (savedVote) {
-          els.voteForm.hidden = true;
-        } else {
-          els.voteForm.hidden = false;
+        updateTwoStepVisibility();
+        if (!savedVote && !verifiedVoter) {
+          openIdentityPopup();
         }
       } else if (currentPoll.status === 'upcoming') {
+        els.step1PromptCard.hidden = true;
         els.voteForm.hidden = true;
         els.resultsSection.hidden = true;
         setAlert(
@@ -423,6 +546,7 @@
           `Đợt bình chọn chưa mở. Thời gian mở dự kiến: ${formatVietnamTime(currentPoll.opensAt)}.`
         );
       } else {
+        els.step1PromptCard.hidden = true;
         els.voteForm.hidden = true;
         renderResults(data.results);
       }
@@ -436,11 +560,28 @@
     }
   }
 
+  els.openIdentityBtn.addEventListener('click', () => openIdentityPopup());
+  els.changeVoterBtn.addEventListener('click', () => openIdentityPopup());
+
+  els.closeIdentityBtn.addEventListener('click', () => {
+    if (els.identityDialog.open) {
+      els.identityDialog.close();
+    }
+  });
+
+  els.identityForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (isCheckingIdentity) return;
+    const identityPayload = validateIdentityClientSide();
+    if (!identityPayload) return;
+    await checkIdentityStep1(identityPayload);
+  });
+
   els.voteForm.addEventListener('submit', (event) => {
     event.preventDefault();
     if (isSubmitting) return;
 
-    const validated = validateFormClientSide();
+    const validated = validateGroupSelectionClientSide();
     if (!validated) return;
 
     pendingPayload = validated.payload;

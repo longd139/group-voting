@@ -703,3 +703,29 @@ body {
   color: var(--text-muted);
   padding: 20px !important;
 }
+
+/* Luồng 2 bước */
+.verified-voter-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.verified-voter-summary {
+  margin: 4px 0 0;
+  font-size: 0.94rem;
+  color: var(--primary-hover);
+  font-weight: 600;
+}
+
+.btn-sm {
+  min-height: 40px;
+  padding: 8px 14px;
+  font-size: 0.9rem;
+}
+
+.identity-actions {
+  margin-top: 16px;
+}

@@ -31,28 +31,9 @@ function normalizeStudentId(value) {
 }
 
 /**
- * Kiểm tra và chuẩn hóa payload gửi phiếu từ người dùng.
- * Chỉ chấp nhận các trường dự kiến: fullName, email, studentId, groupId.
+ * Kiểm tra và chuẩn hóa thông tin định danh người bình chọn (dùng cho cả bước kiểm tra và bước gửi phiếu).
  */
-function validateVotePayload(body, validationConfig) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return {
-      ok: false,
-      message: 'Dữ liệu gửi lên không hợp lệ.',
-      fieldErrors: {},
-    };
-  }
-
-  const allowedKeys = new Set(['fullName', 'email', 'studentId', 'groupId']);
-  const unknownKeys = Object.keys(body).filter((key) => !allowedKeys.has(key));
-  if (unknownKeys.length > 0) {
-    return {
-      ok: false,
-      message: 'Dữ liệu chứa trường không được hỗ trợ.',
-      fieldErrors: {},
-    };
-  }
-
+function validateIdentityFields(body, validationConfig) {
   const fieldErrors = {};
 
   const fullName = normalizeFullName(body.fullName);
@@ -92,6 +73,60 @@ function validateVotePayload(body, validationConfig) {
     fieldErrors.studentId = validationConfig.studentIdHint;
   }
 
+  return { fullName, email, studentId, fieldErrors };
+}
+
+/**
+ * Kiểm tra payload bước 1 (chỉ gồm fullName, email, studentId).
+ */
+function validateIdentityPayload(body, validationConfig) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, message: 'Dữ liệu gửi lên không hợp lệ.', fieldErrors: {} };
+  }
+
+  const allowedKeys = new Set(['fullName', 'email', 'studentId']);
+  const unknownKeys = Object.keys(body).filter((key) => !allowedKeys.has(key));
+  if (unknownKeys.length > 0) {
+    return { ok: false, message: 'Dữ liệu chứa trường không được hỗ trợ.', fieldErrors: {} };
+  }
+
+  const { fullName, email, studentId, fieldErrors } = validateIdentityFields(body, validationConfig);
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      message: Object.values(fieldErrors)[0] || 'Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.',
+      fieldErrors,
+    };
+  }
+
+  return { ok: true, data: { fullName, email, studentId } };
+}
+
+/**
+ * Kiểm tra và chuẩn hóa payload gửi phiếu từ người dùng.
+ * Chỉ chấp nhận các trường dự kiến: fullName, email, studentId, groupId.
+ */
+function validateVotePayload(body, validationConfig) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      ok: false,
+      message: 'Dữ liệu gửi lên không hợp lệ.',
+      fieldErrors: {},
+    };
+  }
+
+  const allowedKeys = new Set(['fullName', 'email', 'studentId', 'groupId']);
+  const unknownKeys = Object.keys(body).filter((key) => !allowedKeys.has(key));
+  if (unknownKeys.length > 0) {
+    return {
+      ok: false,
+      message: 'Dữ liệu chứa trường không được hỗ trợ.',
+      fieldErrors: {},
+    };
+  }
+
+  const { fullName, email, studentId, fieldErrors } = validateIdentityFields(body, validationConfig);
+
   const rawGroupId = body.groupId;
   const groupId =
     typeof rawGroupId === 'number'
@@ -128,5 +163,6 @@ module.exports = {
   normalizeFullName,
   normalizeEmail,
   normalizeStudentId,
+  validateIdentityPayload,
   validateVotePayload,
 };

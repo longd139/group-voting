@@ -3,7 +3,7 @@
 const path = require('node:path');
 const express = require('express');
 const { getLatestPoll, getGroupsForPoll, getPollStatus, getPollResults, castVote } = require('./db');
-const { validateVotePayload } = require('./validation');
+const { validateVotePayload, validateIdentityPayload } = require('./validation');
 const { getClientIp, createRateLimiter } = require('./rateLimit');
 const { createAdminRouter, requireDirectLocalhost } = require('./adminRoutes');
 
@@ -74,6 +74,65 @@ function createApp({ db, config, nowProvider = Date.now }) {
       },
       groups,
       results,
+    });
+  });
+
+  // POST /api/votes/check: Bước 1 - kiểm tra hợp lệ và kiểm tra đã bỏ phiếu chưa
+  app.post('/api/votes/check', voteRateLimiter, (req, res) => {
+    const validation = validateIdentityPayload(req.body, config.validation);
+    if (!validation.ok) {
+      return res.status(400).json({
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: validation.message,
+        fieldErrors: validation.fieldErrors,
+      });
+    }
+
+    const nowMs = nowProvider();
+    const poll = getLatestPoll(db);
+    if (!poll) {
+      return res.status(404).json({
+        ok: false,
+        code: 'POLL_NOT_FOUND',
+        message: 'Chưa có đợt bình chọn nào được tạo.',
+      });
+    }
+
+    const status = getPollStatus(poll, nowMs);
+    if (status === 'upcoming') {
+      return res.status(403).json({
+        ok: false,
+        code: 'POLL_NOT_OPEN',
+        message: 'Đợt bình chọn chưa mở. Vui lòng quay lại trong thời gian quy định.',
+      });
+    }
+    if (status === 'closed') {
+      return res.status(403).json({
+        ok: false,
+        code: 'POLL_CLOSED',
+        message: 'Đợt bình chọn đã đóng. Không thể gửi thêm phiếu.',
+      });
+    }
+
+    const existing = db
+      .prepare(
+        'SELECT 1 FROM votes WHERE poll_id = ? AND (email = ? OR student_id = ?) LIMIT 1'
+      )
+      .get(poll.id, validation.data.email, validation.data.studentId);
+
+    if (existing) {
+      return res.status(409).json({
+        ok: false,
+        code: 'DUPLICATE_VOTE',
+        message: 'Email hoặc MSSV này đã được sử dụng trong đợt bình chọn này.',
+      });
+    }
+
+    return res.json({
+      ok: true,
+      message: 'Thông tin hợp lệ. Vui lòng chọn nhóm để bình chọn.',
+      voter: validation.data,
     });
   });
 

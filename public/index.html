@@ -56,60 +56,34 @@
         <div id="results-list" class="results-list"></div>
       </section>
 
+      <section id="step1-prompt-card" class="card" hidden>
+        <h2>Bước 1: Xác nhận thông tin trước khi bình chọn</h2>
+        <p class="section-hint">
+          Nhập họ tên, email và MSSV để hệ thống kiểm tra xem bạn đã bình chọn trong đợt này chưa.
+        </p>
+        <button id="open-identity-btn" type="button" class="btn btn-primary btn-lg">
+          Nhập thông tin để bắt đầu
+        </button>
+      </section>
+
       <form id="vote-form" class="card" novalidate hidden>
         <section class="form-section">
-          <h2>1. Chọn một nhóm</h2>
-          <p class="section-hint">Chạm vào thẻ nhóm để chọn (mỗi phiếu chỉ chọn 1 nhóm).</p>
-          <div id="groups-list" class="groups-grid" role="radiogroup" aria-label="Danh sách nhóm"></div>
-          <p id="error-groupId" class="field-error" hidden></p>
+          <div class="verified-voter-header">
+            <div>
+              <h2>Thông tin người bình chọn (Bước 1 đã xác nhận)</h2>
+              <p id="verified-voter-summary" class="verified-voter-summary"></p>
+            </div>
+            <button id="change-voter-btn" type="button" class="btn btn-secondary btn-sm">
+              Đổi thông tin
+            </button>
+          </div>
         </section>
 
         <section class="form-section">
-          <h2>2. Thông tin người bình chọn</h2>
-          <div class="form-grid">
-            <div class="field-group">
-              <label for="fullName">Họ và tên <span class="required">*</span></label>
-              <input
-                id="fullName"
-                name="fullName"
-                type="text"
-                autocomplete="name"
-                maxlength="100"
-                placeholder="Ví dụ: Nguyễn Văn An"
-                required
-              />
-              <p id="error-fullName" class="field-error" hidden></p>
-            </div>
-
-            <div class="field-group">
-              <label for="email">Email <span class="required">*</span></label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                autocomplete="email"
-                inputmode="email"
-                maxlength="254"
-                placeholder="Ví dụ: an.nguyen@example.edu.vn"
-                required
-              />
-              <p id="error-email" class="field-error" hidden></p>
-            </div>
-
-            <div class="field-group">
-              <label for="studentId">Mã số sinh viên (MSSV) <span class="required">*</span></label>
-              <input
-                id="studentId"
-                name="studentId"
-                type="text"
-                maxlength="30"
-                placeholder="Ví dụ: SE180123"
-                required
-              />
-              <p id="studentId-hint" class="field-hint"></p>
-              <p id="error-studentId" class="field-error" hidden></p>
-            </div>
-          </div>
+          <h2>Bước 2: Chọn một nhóm</h2>
+          <p class="section-hint">Chạm vào thẻ nhóm để chọn (mỗi phiếu chỉ chọn 1 nhóm).</p>
+          <div id="groups-list" class="groups-grid" role="radiogroup" aria-label="Danh sách nhóm"></div>
+          <p id="error-groupId" class="field-error" hidden></p>
         </section>
 
         <div id="form-feedback" class="alert" role="alert" hidden></div>
@@ -121,6 +95,71 @@
         </div>
       </form>
     </main>
+
+    <dialog id="identity-dialog" class="confirm-dialog" aria-labelledby="identity-title">
+      <form id="identity-form" class="dialog-content" novalidate>
+        <h2 id="identity-title">Bước 1: Nhập thông tin bình chọn</h2>
+        <p class="dialog-subtitle">
+          Hệ thống sẽ kiểm tra xem email hoặc MSSV này đã bình chọn chưa trước khi mở danh sách nhóm.
+        </p>
+
+        <div class="form-grid">
+          <div class="field-group">
+            <label for="fullName">Họ và tên <span class="required">*</span></label>
+            <input
+              id="fullName"
+              name="fullName"
+              type="text"
+              autocomplete="name"
+              maxlength="100"
+              placeholder="Ví dụ: Nguyễn Văn An"
+              required
+            />
+            <p id="error-fullName" class="field-error" hidden></p>
+          </div>
+
+          <div class="field-group">
+            <label for="email">Email <span class="required">*</span></label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              inputmode="email"
+              maxlength="254"
+              placeholder="Ví dụ: an.nguyen@example.edu.vn"
+              required
+            />
+            <p id="error-email" class="field-error" hidden></p>
+          </div>
+
+          <div class="field-group">
+            <label for="studentId">Mã số sinh viên (MSSV) <span class="required">*</span></label>
+            <input
+              id="studentId"
+              name="studentId"
+              type="text"
+              maxlength="30"
+              placeholder="Ví dụ: SE180123"
+              required
+            />
+            <p id="studentId-hint" class="field-hint"></p>
+            <p id="error-studentId" class="field-error" hidden></p>
+          </div>
+        </div>
+
+        <div id="identity-feedback" class="alert" role="alert" hidden></div>
+
+        <div class="dialog-actions identity-actions">
+          <button id="close-identity-btn" type="button" class="btn btn-secondary">
+            Đóng
+          </button>
+          <button id="identity-submit-btn" type="submit" class="btn btn-primary">
+            Kiểm tra &amp; Tiếp tục
+          </button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
       <div class="dialog-content">

@@ -580,3 +580,70 @@ test('9. Trang /admin chỉ cho phép từ localhost trực tiếp, yêu cầu m
     await env.close();
   }
 });
+
+test('10. API kiểm tra bước 1 (/api/votes/check) từ chối sai định dạng, phát hiện trùng và chặn khi đóng', async () => {
+  const env = await createTestEnv();
+  try {
+    // Đợt đang đóng -> 403 POLL_CLOSED
+    const closedCheck = await postJson(`${env.baseUrl}/api/votes/check`, {
+      fullName: 'Nguyễn Văn An',
+      email: 'an@example.com',
+      studentId: 'SE180123',
+    });
+    assert.equal(closedCheck.status, 403);
+    assert.equal(closedCheck.data.code, 'POLL_CLOSED');
+
+    setPollManualClosed(env.db, { closed: false });
+
+    // Sai định dạng -> 400 VALIDATION_ERROR
+    const invalidCheck = await postJson(`${env.baseUrl}/api/votes/check`, {
+      fullName: 'A',
+      email: 'khong-hop-le',
+      studentId: 'SE180123',
+    });
+    assert.equal(invalidCheck.status, 400);
+    assert.equal(invalidCheck.data.code, 'VALIDATION_ERROR');
+
+    // Hợp lệ và chưa vote -> 200 OK + thông tin đã chuẩn hóa
+    const okCheck = await postJson(`${env.baseUrl}/api/votes/check`, {
+      fullName: '  Nguyễn   Văn   An ',
+      email: ' AN@Example.COM ',
+      studentId: ' se180123 ',
+    });
+    assert.equal(okCheck.status, 200);
+    assert.equal(okCheck.data.ok, true);
+    assert.deepEqual(okCheck.data.voter, {
+      fullName: 'Nguyễn Văn An',
+      email: 'an@example.com',
+      studentId: 'SE180123',
+    });
+
+    // Tiến hành vote ở bước 2
+    const groupId = getGroupsForPoll(env.db, getLatestPoll(env.db).id)[0].id;
+    const voteRes = await postJson(`${env.baseUrl}/api/votes`, {
+      ...okCheck.data.voter,
+      groupId,
+    });
+    assert.equal(voteRes.status, 201);
+
+    // Kiểm tra lại với email trùng -> 409 DUPLICATE_VOTE
+    const dupEmailCheck = await postJson(`${env.baseUrl}/api/votes/check`, {
+      fullName: 'Người Khác',
+      email: 'an@example.com',
+      studentId: 'SE999999',
+    });
+    assert.equal(dupEmailCheck.status, 409);
+    assert.equal(dupEmailCheck.data.code, 'DUPLICATE_VOTE');
+
+    // Kiểm tra lại với MSSV trùng -> 409 DUPLICATE_VOTE
+    const dupIdCheck = await postJson(`${env.baseUrl}/api/votes/check`, {
+      fullName: 'Người Khác',
+      email: 'khac@example.com',
+      studentId: 'SE180123',
+    });
+    assert.equal(dupIdCheck.status, 409);
+    assert.equal(dupIdCheck.data.code, 'DUPLICATE_VOTE');
+  } finally {
+    await env.close();
+  }
+});
