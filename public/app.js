@@ -184,19 +184,7 @@
       nameEl.className = 'group-name';
       nameEl.textContent = group.name;
 
-      const projectEl = document.createElement('div');
-      projectEl.className = 'group-project';
-      projectEl.textContent = group.projectTitle;
-
       body.appendChild(nameEl);
-      body.appendChild(projectEl);
-
-      if (group.description) {
-        const descEl = document.createElement('div');
-        descEl.className = 'group-desc';
-        descEl.textContent = group.description;
-        body.appendChild(descEl);
-      }
 
       label.appendChild(radio);
       label.appendChild(body);
@@ -257,10 +245,6 @@
       top.appendChild(nameWrap);
       top.appendChild(countEl);
 
-      const projectEl = document.createElement('div');
-      projectEl.className = 'result-project';
-      projectEl.textContent = item.projectTitle;
-
       const track = document.createElement('div');
       track.className = 'bar-track';
 
@@ -271,7 +255,6 @@
       track.appendChild(fill);
 
       card.appendChild(top);
-      card.appendChild(projectEl);
       card.appendChild(track);
       els.resultsList.appendChild(card);
     }
@@ -321,7 +304,7 @@
     const selectedGroup = currentGroups.find((g) => g.id === groupId);
     return {
       payload: { fullName, email, studentId, groupId },
-      groupName: selectedGroup ? `${selectedGroup.name} — ${selectedGroup.projectTitle}` : '',
+      groupName: selectedGroup ? selectedGroup.name : '',
     };
   }
 

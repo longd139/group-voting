@@ -235,7 +235,7 @@ body {
 .group-option {
   position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   padding: 14px;
   border: 2px solid #cbd5e1;
@@ -256,7 +256,7 @@ body {
 }
 
 .group-option input[type='radio'] {
-  margin-top: 3px;
+  margin: 0;
   width: 22px;
   height: 22px;
   flex-shrink: 0;
