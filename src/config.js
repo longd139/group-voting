@@ -1,8 +1,37 @@
 'use strict';
 
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
+
+/**
+ * Đọc file .env cục bộ (nếu có) mà không cần cài thêm thư viện ngoài.
+ * Không ghi đè biến môi trường đã được truyền từ shell.
+ */
+function loadDotEnvIfExists(envPath) {
+  if (!fs.existsSync(envPath)) return;
+  const content = fs.readFileSync(envPath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIndex = line.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = line.slice(0, eqIndex).trim();
+    let value = line.slice(eqIndex + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+}
+
+loadDotEnvIfExists(path.join(ROOT_DIR, '.env'));
 
 /**
  * Cấu hình tập trung cho toàn bộ ứng dụng.
@@ -54,6 +83,16 @@ const config = {
   googleSheet: {
     url: 'https://docs.google.com/spreadsheets/d/10jBJAt68jSR1cXLyDQuTV93GTu0tZ_9CfXqbzLTCAVg/edit?gid=0#gid=0',
     columnName: 'Tên nhóm',
+  },
+
+  admin: {
+    // Mật khẩu trang /admin lấy từ biến môi trường ADMIN_PASSWORD (hoặc file .env), không hardcode
+    get password() {
+      return process.env.ADMIN_PASSWORD || '';
+    },
+    sessionTtlMs: 4 * 60 * 60 * 1000,
+    loginRateLimitWindowMs: 60 * 1000,
+    loginRateLimitMaxRequests: 5,
   },
 
   // Thông tin đợt mẫu được tạo tự động khi khởi tạo database lần đầu

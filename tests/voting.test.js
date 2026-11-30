@@ -36,6 +36,10 @@ async function createTestEnv(overrides = {}) {
       windowMs: overrides.windowMs || 60_000,
       maxRequests: overrides.maxRequests || 50,
     },
+    admin: {
+      ...baseConfig.admin,
+      password: overrides.adminPassword !== undefined ? overrides.adminPassword : '',
+    },
   };
 
   let fakeNowMs = overrides.initialNowMs || Date.parse('2026-11-30T03:00:00.000Z');
@@ -414,14 +418,15 @@ test('7. Rate limit theo IP, chặn truy cập file nhạy cảm, giữ dữ li�
     );
     assert.equal(rOtherIp.status, 201);
 
-    // Không truy cập được file nhạy cảm hay endpoint quản lý qua web
+    // Không truy cập được file nhạy cảm hay endpoint quản lý công khai qua web
     for (const forbiddenPath of [
       '/data/voting.db',
       '/src/config.js',
       '/package.json',
       '/api/export',
       '/api/backup',
-      '/admin',
+      '/exports',
+      '/backups',
     ]) {
       const res = await fetch(`${env.baseUrl}${forbiddenPath}`);
       assert.equal(res.status, 404, `Đáng lẽ phải 404 cho ${forbiddenPath}`);
@@ -493,6 +498,84 @@ test('8. Tên nhóm là unique trong cùng đợt và trích xuất cột Tên n
 
     const extracted = extractUniqueGroupNamesFromCsv(sampleCsv, 'Tên nhóm');
     assert.deepEqual(extracted, ['Anti-Antigravity', 'VETERAN', 'TopDev']);
+  } finally {
+    await env.close();
+  }
+});
+
+test('9. Trang /admin chỉ cho phép từ localhost trực tiếp, yêu cầu mật khẩu và hoạt động đúng', async () => {
+  const env = await createTestEnv({ adminPassword: 'test-admin-pass-123' });
+  try {
+    // 1. Giả lập đi qua Cloudflare Tunnel (có CF-Connecting-IP) -> phải bị chặn 403
+    for (const pathItem of ['/admin', '/admin.html', '/api/admin/session', '/api/admin/overview']) {
+      const blocked = await fetch(`${env.baseUrl}${pathItem}`, {
+        headers: { 'CF-Connecting-IP': '203.0.113.50' },
+      });
+      assert.equal(blocked.status, 403, `Đáng lẽ phải chặn 403 cho ${pathItem}`);
+    }
+
+    // 2. Chưa đăng nhập -> overview trả 401
+    const unauthOverview = await fetch(`${env.baseUrl}/api/admin/overview`);
+    assert.equal(unauthOverview.status, 401);
+
+    // 3. Sai mật khẩu -> 401
+    const wrongLogin = await postJson(`${env.baseUrl}/api/admin/login`, {
+      password: 'sai-mat-khau',
+    });
+    assert.equal(wrongLogin.status, 401);
+
+    // 4. Đúng mật khẩu -> 200 + Set-Cookie
+    const okLoginRes = await fetch(`${env.baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test-admin-pass-123' }),
+    });
+    assert.equal(okLoginRes.status, 200);
+    const rawCookie = okLoginRes.headers.get('set-cookie');
+    assert.ok(rawCookie && rawCookie.includes('voting_admin_session='));
+    const cookieHeader = rawCookie.split(';')[0];
+
+    // 5. Mở bình chọn qua admin API, bỏ 1 phiếu, xem overview ngay khi đang mở
+    const openRes = await fetch(`${env.baseUrl}/api/admin/poll/open`, {
+      method: 'POST',
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(openRes.status, 200);
+
+    const groupId = getGroupsForPoll(env.db, getLatestPoll(env.db).id)[0].id;
+    const voteRes = await postJson(`${env.baseUrl}/api/votes`, {
+      fullName: 'Trần Minh Anh',
+      email: 'anh.tran@example.com',
+      studentId: 'SE180888',
+      groupId,
+    });
+    assert.equal(voteRes.status, 201);
+
+    const overviewRes = await fetch(`${env.baseUrl}/api/admin/overview`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(overviewRes.status, 200);
+    const overviewJson = await overviewRes.json();
+    assert.equal(overviewJson.poll.status, 'open');
+    assert.equal(overviewJson.results.totalVotes, 1);
+    assert.equal(overviewJson.votes.length, 1);
+    assert.equal(overviewJson.votes[0].fullName, 'Trần Minh Anh');
+
+    // 6. Tải CSV qua admin API
+    const exportRes = await fetch(`${env.baseUrl}/api/admin/export`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(exportRes.status, 200);
+    const csvText = await exportRes.text();
+    assert.match(csvText, /Trần Minh Anh/);
+
+    // 7. Đóng bình chọn qua admin API
+    const closeRes = await fetch(`${env.baseUrl}/api/admin/poll/close`, {
+      method: 'POST',
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(closeRes.status, 200);
+    assert.equal((await closeRes.json()).status, 'closed');
   } finally {
     await env.close();
   }

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quản trị Bình chọn Nhóm</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="container container-wide">
+      <header class="card hero-card">
+        <div class="hero-top">
+          <span class="status-badge status-open">Quản trị viên (Localhost)</span>
+          <a href="/" class="admin-back-link">← Về trang bình chọn</a>
+        </div>
+        <h1 class="poll-title">Bảng điều khiển bình chọn</h1>
+        <p class="section-hint">
+          Trang này chỉ hoạt động khi mở trực tiếp trên máy chủ (localhost) và được bảo vệ bằng mật khẩu.
+        </p>
+      </header>
+
+      <div id="admin-alert" class="alert" role="alert" hidden></div>
+
+      <section id="admin-disabled-card" class="card" hidden>
+        <h2>Chưa cấu hình mật khẩu quản trị</h2>
+        <p>
+          Để bảo mật, hệ thống không dùng mật khẩu mặc định. Hãy tạo file <code>.env</code> trong thư mục
+          <code>group-voting</code> với nội dung:
+        </p>
+        <pre class="code-block">ADMIN_PASSWORD=mat-khau-cua-ban</pre>
+        <p class="section-hint">Sau đó khởi động lại <code>npm start</code> và tải lại trang này.</p>
+      </section>
+
+      <section id="admin-login-card" class="card" hidden>
+        <h2>Đăng nhập quản trị viên</h2>
+        <form id="admin-login-form" class="form-grid" novalidate>
+          <div class="field-group">
+            <label for="admin-password">Mật khẩu quản trị</label>
+            <input
+              id="admin-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Nhập ADMIN_PASSWORD"
+              required
+            />
+          </div>
+          <div>
+            <button id="admin-login-btn" type="submit" class="btn btn-primary">
+              Đăng nhập
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <div id="admin-dashboard" class="admin-stack" hidden>
+        <section class="card">
+          <div class="results-header">
+            <div>
+              <span id="admin-poll-status" class="status-badge status-loading">—</span>
+              <h2 id="admin-poll-title" class="admin-poll-heading">—</h2>
+            </div>
+            <span id="admin-total-votes" class="total-votes-pill">0 phiếu</span>
+          </div>
+
+          <div class="admin-actions">
+            <button id="btn-refresh" type="button" class="btn btn-secondary">Làm mới</button>
+            <button id="btn-open-poll" type="button" class="btn btn-primary">Mở bình chọn</button>
+            <button id="btn-close-poll" type="button" class="btn btn-secondary">Đóng bình chọn</button>
+            <button id="btn-sync-sheet" type="button" class="btn btn-secondary">Đồng bộ Google Sheet</button>
+            <a id="btn-export-csv" href="/api/admin/export" class="btn btn-secondary">Tải CSV</a>
+            <button id="btn-logout" type="button" class="btn btn-secondary">Đăng xuất</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="results-header">
+            <h2>Kết quả hiện tại theo nhóm</h2>
+          </div>
+          <div id="admin-results-list" class="results-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="results-header">
+            <h2>Danh sách phiếu đã ghi nhận</h2>
+            <span id="admin-votes-count" class="timezone-note">0 phiếu</span>
+          </div>
+          <div class="table-wrap">
+            <table class="votes-table">
+              <thead>
+                <tr>
+                  <th>STT</th>
+                  <th>Họ và tên</th>
+                  <th>Email</th>
+                  <th>MSSV</th>
+                  <th>Nhóm đã chọn</th>
+                  <th>Thời gian (GMT+7)</th>
+                </tr>
+              </thead>
+              <tbody id="admin-votes-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script src="/admin.js" defer></script>
+  </body>
+</html>

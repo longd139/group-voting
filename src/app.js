@@ -1,9 +1,11 @@
 'use strict';
 
+const path = require('node:path');
 const express = require('express');
 const { getLatestPoll, getGroupsForPoll, getPollStatus, getPollResults, castVote } = require('./db');
 const { validateVotePayload } = require('./validation');
 const { getClientIp, createRateLimiter } = require('./rateLimit');
+const { createAdminRouter, requireDirectLocalhost } = require('./adminRoutes');
 
 function createApp({ db, config, nowProvider = Date.now }) {
   const app = express();
@@ -133,6 +135,9 @@ function createApp({ db, config, nowProvider = Date.now }) {
     }
   });
 
+  // Route quản trị cục bộ (chỉ cho phép truy cập trực tiếp từ localhost trên máy chủ)
+  app.use('/api/admin', createAdminRouter({ db, config, nowProvider }));
+
   // Trả 404 cho các endpoint /api/* không tồn tại
   app.use('/api', (req, res) => {
     res.status(404).json({
@@ -141,6 +146,12 @@ function createApp({ db, config, nowProvider = Date.now }) {
       message: 'API không tồn tại.',
     });
   });
+
+  // Bảo vệ trang /admin và tài nguyên admin chỉ cho phép từ localhost trực tiếp
+  app.get('/admin', requireDirectLocalhost, (req, res) => {
+    res.sendFile(path.join(config.paths.publicDir, 'admin.html'));
+  });
+  app.use(['/admin.html', '/admin.js'], requireDirectLocalhost);
 
   // Chỉ phục vụ các file tĩnh trong thư mục public/ (không lộ data/, exports/, backups/, src/)
   app.use(

@@ -123,6 +123,17 @@ npm run poll:backup
 
 Lệnh này dùng SQLite Backup API (`db.backup`) để sao lưu an toàn vào `backups/` ngay cả khi web đang chạy ở chế độ WAL.
 
+### 10. Giao diện quản trị nhanh trên máy chủ (`/admin`)
+
+Nếu muốn xem kết quả, danh sách phiếu, mở/đóng bình chọn, đồng bộ Sheet hoặc tải CSV bằng giao diện web thay vì gõ lệnh:
+
+1. Tạo file `.env` trong thư mục `group-voting` (hoặc copy từ `.env.example`) và đặt mật khẩu:
+   ```env
+   ADMIN_PASSWORD=mat-khau-cua-ban
+   ```
+2. Khởi động lại `npm start`.
+3. Mở trên trình duyệt **của chính máy chủ**: `http://localhost:3000/admin` (trang này tự động chặn mọi truy cập đi qua Cloudflare Tunnel).
+
 ---
 
 ## Kiểm thử tự động
