@@ -10,3 +10,6 @@ backups/
 .env.*
 !.env.example
 .runtime/
+
+playwright-report/
+test-results/

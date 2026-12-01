@@ -1,6 +1,18 @@
 'use strict';
 
 (function () {
+  async function fetchWithTimeout(url, options = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      // Read the body before clearing the timer, including stalled responses.
+      const body = await response.text();
+      return { ok: response.ok, status: response.status,
+        json: async () => JSON.parse(body) };
+    } finally { clearTimeout(timer); }
+  }
+
   const STORAGE_PREFIX = 'group_voting_submitted_poll_';
 
   const els = {
@@ -356,7 +368,7 @@
     setAlert(els.identityFeedback, null, '');
 
     try {
-      const response = await fetch('/api/votes/check', {
+      const response = await fetchWithTimeout('/api/votes/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(identityPayload),
@@ -446,7 +458,7 @@
     setAlert(els.formFeedback, null, '');
 
     try {
-      const response = await fetch('/api/votes', {
+      const response = await fetchWithTimeout('/api/votes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -500,7 +512,7 @@
   async function loadPoll() {
     setAlert(els.globalAlert, null, '');
     try {
-      const response = await fetch('/api/poll', { cache: 'no-store' });
+      const response = await fetchWithTimeout('/api/poll', { cache: 'no-store' });
       const data = await response.json().catch(() => null);
 
       if (!response.ok || !data || !data.ok) {

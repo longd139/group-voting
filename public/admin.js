@@ -1,6 +1,18 @@
 'use strict';
 
 (function () {
+  async function fetchWithTimeout(url, options = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      // Read the body before clearing the timer, including stalled responses.
+      const body = await response.text();
+      return { ok: response.ok, status: response.status,
+        json: async () => JSON.parse(body) };
+    } finally { clearTimeout(timer); }
+  }
+
   const els = {
     alert: document.getElementById('admin-alert'),
     disabledCard: document.getElementById('admin-disabled-card'),
@@ -140,7 +152,7 @@
   }
 
   async function loadOverview() {
-    const res = await fetch('/api/admin/overview', { cache: 'no-store' });
+    const res = await fetchWithTimeout('/api/admin/overview', { cache: 'no-store' });
     const data = await res.json().catch(() => null);
 
     if (res.status === 401) {
@@ -168,7 +180,7 @@
   async function checkSession() {
     setAlert(null, '');
     try {
-      const res = await fetch('/api/admin/session', { cache: 'no-store' });
+      const res = await fetchWithTimeout('/api/admin/session', { cache: 'no-store' });
       const data = await res.json().catch(() => null);
 
       if (!res.ok || !data) {
@@ -198,7 +210,13 @@
   async function postAction(url, successFallback) {
     setAlert(null, '');
     try {
-      const res = await fetch(url, { method: 'POST' });
+      const res = await fetchWithTimeout(url, { method: 'POST' });
+      if (res.status === 401) {
+        els.dashboard.hidden = true;
+        els.loginCard.hidden = false;
+        setAlert('info', 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok || !data || !data.ok) {
         setAlert('error', (data && data.message) || 'Thao tác thất bại.');
@@ -218,7 +236,7 @@
     els.loginBtn.textContent = 'Đang kiểm tra...';
 
     try {
-      const res = await fetch('/api/admin/login', {
+      const res = await fetchWithTimeout('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: els.passwordInput.value }),
@@ -245,7 +263,7 @@
   els.btnClosePoll.addEventListener('click', () => postAction('/api/admin/poll/close', 'Đã đóng bình chọn.'));
   els.btnSyncSheet.addEventListener('click', () => postAction('/api/admin/poll/sync-sheet', 'Đã đồng bộ Google Sheet.'));
   els.btnLogout.addEventListener('click', async () => {
-    await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {});
+    await fetchWithTimeout('/api/admin/logout', { method: 'POST' }).catch(() => {});
     els.dashboard.hidden = true;
     els.loginCard.hidden = false;
     setAlert('info', 'Đã đăng xuất.');

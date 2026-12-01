@@ -1,17 +1,21 @@
 'use strict';
 
 const { getLatestPoll } = require('./db');
+function sheetError(message, status = 422) {
+  return Object.assign(new Error(message), { code: 'SHEET_SYNC_ERROR', status });
+}
+
 
 /**
  * Chuyển URL Google Sheet (/edit?gid=...) sang URL export CSV.
  */
 function buildGoogleSheetCsvUrl(sheetUrl) {
   if (!sheetUrl || typeof sheetUrl !== 'string') {
-    throw new Error('URL Google Sheet không hợp lệ.');
+    throw sheetError('URL Google Sheet không hợp lệ.');
   }
   const idMatch = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.exec(sheetUrl);
   if (!idMatch) {
-    throw new Error('Không tìm thấy ID bảng tính trong URL Google Sheet.');
+    throw sheetError('Không tìm thấy ID bảng tính trong URL Google Sheet.');
   }
   const spreadsheetId = idMatch[1];
   const gidMatch = /[?&#]gid=(\d+)/.exec(sheetUrl);
@@ -96,7 +100,7 @@ function extractUniqueGroupNamesFromCsv(csvText, columnName = 'Tên nhóm') {
   }
 
   if (colIdx === -1) {
-    throw new Error(`Không tìm thấy cột "${columnName}" trong Google Sheet.`);
+    throw sheetError(`Không tìm thấy cột "${columnName}" trong Google Sheet.`);
   }
 
   const seen = new Set();
@@ -127,24 +131,32 @@ async function syncGroupsFromSheet(db, { sheetUrl, pollId, columnName = 'Tên nh
     ? db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId)
     : getLatestPoll(db);
   if (!targetPoll) {
-    throw new Error('Không tìm thấy đợt bình chọn.');
+    throw sheetError('Không tìm thấy đợt bình chọn.');
   }
 
   const csvUrl = buildGoogleSheetCsvUrl(sheetUrl);
-  const response = await fetch(csvUrl, { redirect: 'follow', signal: AbortSignal.timeout(15_000) });
+  let response, bodyText;
+  try {
+    response = await fetch(csvUrl, { redirect: 'follow', signal: AbortSignal.timeout(15_000) });
+    bodyText = await response.text();
+  } catch (err) {
+    throw sheetError(err.name === 'TimeoutError' || err.name === 'AbortError'
+      ? 'Google Sheet phản hồi quá chậm. Vui lòng thử lại.'
+      : 'Không kết nối được Google Sheet. Kiểm tra kết nối mạng.', 502);
+  }
   if (!response.ok) {
-    throw new Error(`Không tải được Google Sheet (HTTP ${response.status}). Hãy đảm bảo Sheet đang bật chia sẻ "Ai có đường liên kết đều xem được".`);
+    throw sheetError(`Không tải được Google Sheet (HTTP ${response.status}). Hãy đảm bảo Sheet đang bật chia sẻ "Ai có đường liên kết đều xem được".`);
   }
 
   const contentType = response.headers.get('content-type') || '';
-  const bodyText = await response.text();
+
   if (contentType.includes('text/html') || bodyText.trim().startsWith('<!DOCTYPE html')) {
-    throw new Error('Google Sheet chưa mở quyền xem công khai ("Ai có đường liên kết đều xem được").');
+    throw sheetError('Google Sheet chưa mở quyền xem công khai ("Ai có đường liên kết đều xem được").');
   }
 
   const groupNames = extractUniqueGroupNamesFromCsv(bodyText, columnName);
   if (groupNames.length === 0) {
-    throw new Error(`Cột "${columnName}" không có tên nhóm nào hợp lệ.`);
+    throw sheetError(`Cột "${columnName}" không có tên nhóm nào hợp lệ.`);
   }
 
   const syncTx = db.transaction(() => {

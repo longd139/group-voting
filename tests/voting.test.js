@@ -763,3 +763,63 @@ test('15. Expired admin session and preserved CSV formats', async () => {
     assert.ok(cli.includes('2026-11-30 10:00:00'));
   } finally { await env.close(); }
 });
+test('16. Calendar and port validation reject invalid values', () => {
+  const { parseDateTimeInput } = require('../src/adminService');
+  const { parsePort } = require('../src/configValidation');
+  for (const value of ['2026-02-30 09:00', '2025-02-29T09:00:00+07:00', '2026-04-31 09:00', '2026-01-01 24:00']) {
+    assert.throws(() => parseDateTimeInput(value));
+  }
+  assert.equal(parseDateTimeInput('2024-02-29 09:00'), '2024-02-29T02:00:00.000Z');
+  assert.equal(parseDateTimeInput('2026-12-02T09:00:00+07:00'), '2026-12-02T02:00:00.000Z');
+  assert.equal(parseDateTimeInput(null), null);
+  for (const value of ['3000abc', '0', '-1', '65536', '', '3.5']) assert.throws(() => parsePort(value));
+  assert.equal(parsePort(), 3000);
+  assert.equal(parsePort('65535'), 65535);
+});
+
+test('17. Sheet failure categories leave data intact', async (t) => {
+  const { syncGroupsFromSheet } = require('../src/sheetSync');
+  const env = await createTestEnv();
+  const before = env.db.prepare('SELECT * FROM groups').all();
+  let mode = 'timeout';
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (mode === 'timeout') throw new DOMException('timeout', 'TimeoutError');
+    if (mode === 'network') throw new TypeError('fetch failed');
+    if (mode === 'body') return { text: async () => { throw new DOMException('timeout', 'TimeoutError'); } };
+    if (mode === 'permission') return new Response('Forbidden', { status: 403 });
+    return new Response('Wrong column\nAlpha', { headers: { 'content-type': 'text/csv' } });
+  });
+  try {
+    for (mode of ['timeout', 'network', 'body', 'permission', 'column']) {
+      await assert.rejects(syncGroupsFromSheet(env.db, {
+        sheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit',
+      }), err => err.code === 'SHEET_SYNC_ERROR' && err.status >= 400);
+      assert.deepEqual(env.db.prepare('SELECT * FROM groups').all(), before);
+    }
+  } finally { await env.close(); }
+});
+
+test('18. Admin API exposes actionable Sheet error', async (t) => {
+  const env = await createTestEnv({ adminPassword: 'test-password' });
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    if (String(url).startsWith('https://docs.google.com/')) {
+      return Promise.resolve(new Response('Wrong column\nAlpha', { headers: { 'content-type': 'text/csv' } }));
+    }
+    return realFetch(url, options);
+  });
+  try {
+    const login = await fetch(env.baseUrl + '/api/admin/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test-password' }),
+    });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const res = await fetch(env.baseUrl + '/api/admin/poll/sync-sheet', {
+      method: 'POST', headers: { Cookie: cookie },
+    });
+    assert.equal(res.status, 422);
+    const data = await res.json();
+    assert.equal(data.code, 'SHEET_SYNC_ERROR');
+    assert.match(data.message, /Tên nhóm/);
+  } finally { await env.close(); }
+});

@@ -253,6 +253,9 @@ function createAdminRouter({ db, config, nowProvider = Date.now }) {
         ...out,
       });
     } catch (err) {
+      if (err.code === 'SHEET_SYNC_ERROR') {
+        return res.status(err.status).json({ ok: false, code: err.code, message: err.message });
+      }
       return next(err);
     }
   });

@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { parsePort } = require('./configValidation');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
@@ -42,7 +43,7 @@ const config = {
   server: {
     // Mặc định chỉ lắng nghe trên loopback để dùng cùng cloudflared Quick Tunnel
     host: process.env.HOST || '127.0.0.1',
-    port: Number.parseInt(process.env.PORT || '3000', 10),
+    port: parsePort(process.env.PORT),
     // Giới hạn kích thước JSON body (16 KB)
     bodyLimit: '16kb',
     // Chỉ tin header proxy từ loopback (cloudflared chạy trên cùng máy)

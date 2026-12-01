@@ -179,3 +179,19 @@ Khi cập nhật dependency cần đánh giá lại việc dependency mới có 
 - Admin desktop: đăng nhập, xem phiếu, phiên thử hết hạn quay về đăng nhập.
 - CI đã cấu hình Windows/Linux và Node 22/24; chưa chạy trên GitHub.
 Đây là kiểm thử cục bộ với dữ liệu giả, không chứng minh tải thực qua Internet/tunnel hoặc trên điện thoại vật lý.
+
+## Kiểm thử hồi quy và trình duyệt
+- npm test: 18 bài backend, gồm ngày giờ, cổng, timeout Sheet và bảo toàn dữ liệu.
+- npx playwright install chromium: cài trình duyệt thử lần đầu.
+- npm run test:e2e: 6 kịch bản trình duyệt (bỏ phiếu mobile, kết quả, lỗi mạng,
+  timeout và 3 thao tác admin khi hết phiên). Mỗi bài dùng database và cổng riêng.
+- CI chạy backend trên Windows/Linux với Node 22/24, và Chromium trên Linux.
+  Khi E2E lỗi, trace được lưu trong artifact browser-test-evidence.
+- Kích thước mobile được giả lập; vẫn cần kiểm tra thiết bị thật khi tổ chức buổi bỏ phiếu.
+
+## Xử lý cấu hình và lỗi
+PORT phải là số nguyên 1–65535. Ngày không tồn tại như 30/02 bị từ chối.
+Yêu cầu giao diện có timeout 20 giây, gồm cả đọc nội dung phản hồi.
+Nếu mất mạng sau khi gửi phiếu, máy chủ có thể đã ghi phiếu; không tự động gửi lại.
+Sheet có timeout 15 giây; lỗi tải hoặc thiếu cột được hiển thị trong trang quản trị.
+Khi phiên admin hết hạn, thao tác mở/đóng/đồng bộ yêu cầu đăng nhập lại.

@@ -29,6 +29,17 @@ function parseDateTimeInput(raw) {
     return null;
   }
   const str = String(raw).trim();
+  const calendar = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(str);
+  if (calendar) {
+    const [, y, m, d, h = '00', minute = '00', second = '00'] = calendar;
+    const year = Number(y), month = Number(m), day = Number(d);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (month < 1 || month > 12 || day < 1 || day > days[month - 1] ||
+        Number(h) > 23 || Number(minute) > 59 || Number(second) > 59) {
+      throw new Error('Ngày hoặc giờ không tồn tại: ' + str);
+    }
+  }
   const localMatch = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?$/.exec(str);
   if (localMatch) {
     const seconds = localMatch[3] || '00';
