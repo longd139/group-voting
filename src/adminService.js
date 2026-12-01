@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseId } = require('./ids');
 const { getLatestPoll, getGroupsForPoll, getPollStatus, getPollResults } = require('./db');
 
 function formatVietnamDateTime(isoString) {
@@ -29,6 +30,11 @@ function parseDateTimeInput(raw) {
     return null;
   }
   const str = String(raw).trim();
+  const localFormat = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/;
+  const isoFormat = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+  if (!localFormat.test(str) && !isoFormat.test(str)) {
+    throw new Error('Dùng YYYY-MM-DD HH:mm hoặc ISO-8601 có múi giờ.');
+  }
   const calendar = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(str);
   if (calendar) {
     const [, y, m, d, h = '00', minute = '00', second = '00'] = calendar;
@@ -105,7 +111,8 @@ function ensurePollEditableBeforeVoting(db, pollId) {
 }
 
 function addGroup(db, { pollId, name, projectTitle, description = '', displayOrder }) {
-  const targetPoll = pollId
+  pollId = parseId(pollId, true);
+  const targetPoll = pollId !== undefined
     ? db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId)
     : getLatestPoll(db);
   if (!targetPoll) {
@@ -145,7 +152,7 @@ function addGroup(db, { pollId, name, projectTitle, description = '', displayOrd
 }
 
 function updateGroup(db, { groupId, name, projectTitle, description, displayOrder }) {
-  const id = Number.parseInt(groupId, 10);
+  const id = parseId(groupId);
   if (!Number.isInteger(id) || id <= 0) {
     throw new Error('Vui lòng truyền --id <groupId> hợp lệ.');
   }
@@ -178,7 +185,8 @@ function updateGroup(db, { groupId, name, projectTitle, description, displayOrde
 }
 
 function setPollManualClosed(db, { pollId, closed }) {
-  const targetPoll = pollId
+  pollId = parseId(pollId, true);
+  const targetPoll = pollId !== undefined
     ? db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId)
     : getLatestPoll(db);
   if (!targetPoll) {
@@ -231,7 +239,8 @@ function buildVotesCsv(rows, { includeProject = true } = {}) {
 }
 
 function exportVotesCsv(db, exportsDir, pollId) {
-  const targetPoll = pollId
+  pollId = parseId(pollId, true);
+  const targetPoll = pollId !== undefined
     ? db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId)
     : getLatestPoll(db);
   if (!targetPoll) {
@@ -285,7 +294,8 @@ async function backupDatabase(db, backupsDir) {
 }
 
 function getResultsSummary(db, pollId) {
-  const targetPoll = pollId
+  pollId = parseId(pollId, true);
+  const targetPoll = pollId !== undefined
     ? db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId)
     : getLatestPoll(db);
   if (!targetPoll) {

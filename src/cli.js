@@ -1,6 +1,7 @@
 'use strict';
 
 const config = require('./config');
+const { parseId } = require('./ids');
 const { openDatabase, seedIfEmpty } = require('./db');
 const {
   formatVietnamDateTime,
@@ -75,6 +76,7 @@ Các lệnh:
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const command = args._[0] || 'help';
+  const pollId = parseId(args.poll, true);
 
   if (command === 'help' || command === '--help' || command === '-h') {
     printHelp();
@@ -122,7 +124,7 @@ async function main() {
 
       case 'add-group': {
         const group = addGroup(db, {
-          pollId: args.poll ? Number.parseInt(args.poll, 10) : undefined,
+          pollId: pollId,
           name: args.name,
           projectTitle: args.project,
           description: args.desc || '',
@@ -146,7 +148,7 @@ async function main() {
 
       case 'open': {
         const res = setPollManualClosed(db, {
-          pollId: args.poll ? Number.parseInt(args.poll, 10) : undefined,
+          pollId: pollId,
           closed: false,
         });
         console.log(`Đã mở bình chọn cho đợt #${res.poll.id} ("${res.poll.title}"). Trạng thái hiện tại: ${res.status}`);
@@ -155,7 +157,7 @@ async function main() {
 
       case 'close': {
         const res = setPollManualClosed(db, {
-          pollId: args.poll ? Number.parseInt(args.poll, 10) : undefined,
+          pollId: pollId,
           closed: true,
         });
         console.log(`Đã đóng bình chọn cho đợt #${res.poll.id} ("${res.poll.title}"). Trạng thái hiện tại: ${res.status}`);
@@ -165,7 +167,7 @@ async function main() {
       case 'results': {
         const { poll, status, results } = getResultsSummary(
           db,
-          args.poll ? Number.parseInt(args.poll, 10) : undefined
+          pollId
         );
         console.log(`\nKết quả đợt #${poll.id}: ${poll.title} (Trạng thái: ${status})`);
         console.log(`Tổng số phiếu: ${results.totalVotes}`);
@@ -180,7 +182,7 @@ async function main() {
         const out = exportVotesCsv(
           db,
           config.paths.exportsDir,
-          args.poll ? Number.parseInt(args.poll, 10) : undefined
+          pollId
         );
         console.log(`Đã xuất ${out.rowCount} phiếu của đợt #${out.pollId} ra file:\n  ${out.filePath}`);
         break;
@@ -197,7 +199,7 @@ async function main() {
         const columnName = args.column || (config.googleSheet && config.googleSheet.columnName) || 'Tên nhóm';
         const out = await syncGroupsFromSheet(db, {
           sheetUrl,
-          pollId: args.poll ? Number.parseInt(args.poll, 10) : undefined,
+          pollId: pollId,
           columnName,
         });
         console.log(

@@ -823,3 +823,53 @@ test('18. Admin API exposes actionable Sheet error', async (t) => {
     assert.match(data.message, /Tên nhóm/);
   } finally { await env.close(); }
 });
+test('19. Invalid IDs never fall back to latest poll or mutate groups', async () => {
+  const { updateGroup } = require('../src/adminService');
+  const { spawnSync } = require('node:child_process');
+  const env = await createTestEnv();
+  try {
+    const before = env.db.prepare('SELECT * FROM groups').all();
+    for (const bad of ['1xyz', 'oops', 0, NaN, -1, true, null, 1.5, '9007199254740993']) {
+      assert.throws(() => updateGroup(env.db, { groupId: bad, name: 'Changed' }), /ID/);
+      assert.throws(() => setPollManualClosed(env.db, { pollId: bad, closed: false }), /ID/);
+    }
+    for (const bad of ['oops', '1xyz', '0']) {
+      const run = spawnSync(process.execPath, ['src/cli.js', 'open', '--poll', bad], {
+        cwd: path.join(__dirname, '..'), encoding: 'utf8',
+        env: { ...process.env, VOTING_DB_PATH: env.dbPath },
+      });
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /ID/);
+    }
+    assert.equal(getLatestPoll(env.db).manual_closed, 1);
+    assert.deepEqual(env.db.prepare('SELECT * FROM groups').all(), before);
+  } finally { await env.close(); }
+});
+
+test('20. Unsupported date formats cannot bypass calendar checks', () => {
+  const { parseDateTimeInput } = require('../src/adminService');
+  for (const bad of ['02/30/2026 09:00', '2026-2-30 09:00', 'February 30, 2026', '2026-02-28 junk', '2026-02-28']) {
+    assert.throws(() => parseDateTimeInput(bad));
+  }
+  assert.equal(parseDateTimeInput('2024-02-29T09:00:00.123Z'), '2024-02-29T09:00:00.123Z');
+  assert.equal(parseDateTimeInput('2026-12-02 09:00:30'), '2026-12-02T02:00:30.000Z');
+});
+
+test('21. Unterminated CSV is rejected without replacing any groups', async (t) => {
+  const { parseCsv, syncGroupsFromSheet } = require('../src/sheetSync');
+  const env = await createTestEnv();
+  try {
+    const before = env.db.prepare('SELECT * FROM groups').all();
+    const malformed = 'Tên nhóm\n"Alpha\nBeta';
+    assert.throws(() => parseCsv(malformed), /nháy/);
+    assert.deepEqual(parseCsv('Name\n"Alpha\nBeta"'), [['Name'], ['Alpha\nBeta']]);
+    assert.deepEqual(parseCsv('Name\n"A""B"'), [['Name'], ['A"B']]);
+    t.mock.method(globalThis, 'fetch', async () => new Response(malformed, {
+      headers: { 'content-type': 'text/csv' },
+    }));
+    await assert.rejects(syncGroupsFromSheet(env.db, {
+      sheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit',
+    }), err => err.code === 'SHEET_SYNC_ERROR');
+    assert.deepEqual(env.db.prepare('SELECT * FROM groups').all(), before);
+  } finally { await env.close(); }
+});

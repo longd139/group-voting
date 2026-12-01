@@ -1,6 +1,7 @@
 'use strict';
 
 const { getLatestPoll } = require('./db');
+const { parseId } = require('./ids');
 function sheetError(message, status = 422) {
   return Object.assign(new Error(message), { code: 'SHEET_SYNC_ERROR', status });
 }
@@ -70,6 +71,8 @@ function parseCsv(text) {
     }
   }
 
+  if (inQuotes) throw sheetError('CSV không hợp lệ: thiếu dấu nháy đóng.');
+
   if (cell.length > 0 || row.length > 0) {
     row.push(cell);
     rows.push(row);
@@ -127,7 +130,8 @@ function extractUniqueGroupNamesFromCsv(csvText, columnName = 'Tên nhóm') {
  * - Nếu đợt đã có phiếu: chỉ thêm nhóm mới chưa tồn tại để bảo toàn phiếu đã bầu.
  */
 async function syncGroupsFromSheet(db, { sheetUrl, pollId, columnName = 'Tên nhóm' }) {
-  const targetPoll = pollId
+  pollId = parseId(pollId, true);
+  const targetPoll = pollId !== undefined
     ? db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId)
     : getLatestPoll(db);
   if (!targetPoll) {
