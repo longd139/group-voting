@@ -5,7 +5,7 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test tests/voting.test.js",
+    "test": "node --test tests/*.test.js",
     "cli": "node src/cli.js",
     "poll:list": "node src/cli.js list",
     "poll:create": "node src/cli.js create-poll",
@@ -16,10 +16,11 @@
     "poll:results": "node src/cli.js results",
     "poll:export": "node src/cli.js export",
     "poll:backup": "node src/cli.js backup",
-    "poll:sync-sheet": "node src/cli.js sync-sheet"
+    "poll:sync-sheet": "node src/cli.js sync-sheet",
+    "setup": "npm ci --ignore-scripts && node scripts/verify-sqlite.js"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

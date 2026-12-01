@@ -8,3 +8,5 @@ backups/
 *.csv
 .env
 .env.*
+!.env.example
+.runtime/

@@ -205,6 +205,20 @@ function sanitizeCsvCell(value) {
 /**
  * Xuất danh sách phiếu chi tiết ra file CSV (UTF-8 BOM cho Excel Windows).
  */
+function buildVotesCsv(rows, { includeProject = true } = {}) {
+  const headers = ['STT', 'Họ và tên', 'Email', 'MSSV', 'Nhóm'];
+  if (includeProject) headers.push('Đề tài');
+  headers.push('Thời gian bỏ phiếu (GMT+7)');
+  const lines = [headers.map(sanitizeCsvCell).join(',')];
+  rows.forEach((row, idx) => {
+    const record = [idx + 1, row.fullName, row.email, row.studentId, row.groupName];
+    if (includeProject) record.push(row.projectTitle);
+    record.push(formatVietnamDateTime(row.createdAt));
+    lines.push(record.map(sanitizeCsvCell).join(','));
+  });
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+
 function exportVotesCsv(db, exportsDir, pollId) {
   const targetPoll = pollId
     ? db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId)
@@ -231,28 +245,12 @@ function exportVotesCsv(db, exportsDir, pollId) {
     )
     .all(targetPoll.id);
 
-  const headers = ['STT', 'Họ và tên', 'Email', 'MSSV', 'Nhóm', 'Đề tài', 'Thời gian bỏ phiếu (GMT+7)'];
-  const lines = [headers.map(sanitizeCsvCell).join(',')];
-
-  rows.forEach((row, idx) => {
-    const record = [
-      idx + 1,
-      row.fullName,
-      row.email,
-      row.studentId,
-      row.groupName,
-      row.projectTitle,
-      formatVietnamDateTime(row.createdAt),
-    ];
-    lines.push(record.map(sanitizeCsvCell).join(','));
-  });
-
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const fileName = `votes-poll-${targetPoll.id}-${stamp}.csv`;
   const filePath = path.join(exportsDir, fileName);
 
   // UTF-8 BOM để Excel Windows hiển thị đúng tiếng Việt có dấu
-  const csvContent = '\uFEFF' + lines.join('\r\n') + '\r\n';
+  const csvContent = buildVotesCsv(rows);
   fs.writeFileSync(filePath, csvContent, 'utf8');
 
   return {
@@ -298,6 +296,7 @@ module.exports = {
   updateGroup,
   setPollManualClosed,
   sanitizeCsvCell,
+  buildVotesCsv,
   exportVotesCsv,
   backupDatabase,
   getResultsSummary,

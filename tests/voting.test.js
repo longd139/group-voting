@@ -647,3 +647,119 @@ test('10. API kiểm tra bước 1 (/api/votes/check) từ chối sai định d�
     await env.close();
   }
 });
+
+test('11. Malformed admin cookie does not cause a server error', async () => {
+  const env = await createTestEnv({ adminPassword: 'test-password' });
+  try {
+    const res = await fetch(env.baseUrl + '/api/admin/session', {
+      headers: { Cookie: 'voting_admin_session=%ZZ' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).authenticated, false);
+  } finally { await env.close(); }
+});
+
+test('12. Sheet synchronization replaces empty groups and preserves groups with votes', async (t) => {
+  const { syncGroupsFromSheet } = require('../src/sheetSync');
+  const { castVote } = require('../src/db');
+  const env = await createTestEnv();
+  let csv = 'Tên nhóm\nAlpha\nBeta';
+  const mockFetch = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.ok(options.signal instanceof AbortSignal);
+    return new Response(csv, { headers: { 'content-type': 'text/csv' } });
+  });
+  try {
+    const options = { sheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit' };
+    const first = await syncGroupsFromSheet(env.db, options);
+    assert.equal(first.mode, 'replaced');
+    const poll = getLatestPoll(env.db);
+    const original = getGroupsForPoll(env.db, poll.id);
+    setPollManualClosed(env.db, { closed: false });
+    castVote(env.db, { pollId: poll.id, groupId: original[0].id,
+      fullName: 'Test Student', email: 'test@example.com', studentId: 'TEST123' });
+    csv = 'Tên nhóm\nAlpha\nGamma';
+    const second = await syncGroupsFromSheet(env.db, options);
+    assert.equal(second.mode, 'appended');
+    assert.equal(second.added, 1);
+    assert.deepEqual(getGroupsForPoll(env.db, poll.id).map(g => g.name), ['Alpha', 'Beta', 'Gamma']);
+    assert.equal(env.db.prepare('SELECT COUNT(*) AS n FROM votes').get().n, 1);
+    csv = 'Wrong header\nAlpha';
+    await assert.rejects(syncGroupsFromSheet(env.db, options), /Tên nhóm/);
+    assert.equal(getGroupsForPoll(env.db, poll.id).length, 3);
+  } finally {
+    mockFetch.mock.restore();
+    await env.close();
+  }
+});
+test('13. Concurrent load and restored backup preserve all records', async () => {
+  const { getPollResults } = require('../src/db');
+  const env = await createTestEnv({ maxRequests: 10 });
+  let restored;
+  try {
+    setPollManualClosed(env.db, { closed: false });
+    const poll = getLatestPoll(env.db);
+    const groups = getGroupsForPoll(env.db, poll.id);
+    const started = performance.now();
+    const results = await Promise.all(Array.from({ length: 100 }, (_, i) =>
+      postJson(env.baseUrl + '/api/votes', {
+        fullName: 'Test Student', email: 'load' + i + '@example.com',
+        studentId: 'LOAD' + i, groupId: groups[i % groups.length].id,
+      }, { 'CF-Connecting-IP': '192.0.2.' + (i + 1) })));
+    assert.equal(results.filter(r => r.status === 201).length, 100);
+    console.log('100 local concurrent votes: ' + Math.round(performance.now() - started) + 'ms');
+    const duplicates = await Promise.all(Array.from({ length: 20 }, (_, i) =>
+      postJson(env.baseUrl + '/api/votes', {
+        fullName: 'Test Student', email: 'same@example.com',
+        studentId: 'SAME123', groupId: groups[0].id,
+      }, { 'CF-Connecting-IP': '198.51.100.' + (i + 1) })));
+    assert.equal(duplicates.filter(r => r.status === 201).length, 1);
+    assert.equal(duplicates.filter(r => r.status === 409).length, 19);
+    const backup = await backupDatabase(env.db, env.backupsDir);
+    const restoredPath = path.join(env.tempDir, 'restored', 'voting.db');
+    fs.mkdirSync(path.dirname(restoredPath));
+    fs.copyFileSync(backup.filePath, restoredPath);
+    restored = openDatabase(restoredPath);
+    for (const table of ['polls', 'groups', 'votes']) {
+      assert.deepEqual(restored.prepare('SELECT * FROM ' + table + ' ORDER BY id').all(),
+        env.db.prepare('SELECT * FROM ' + table + ' ORDER BY id').all());
+    }
+    assert.deepEqual(getPollResults(restored, poll.id), getPollResults(env.db, poll.id));
+    assert.equal(restored.pragma('integrity_check', { simple: true }), 'ok');
+  } finally { if (restored) restored.close(); await env.close(); }
+});
+
+test('14. Shared IP retains the configured limit', async () => {
+  const env = await createTestEnv({ maxRequests: 10 });
+  try {
+    setPollManualClosed(env.db, { closed: false });
+    const results = await Promise.all(Array.from({ length: 30 }, (_, i) =>
+      postJson(env.baseUrl + '/api/votes/check', {
+        fullName: 'Test Student', email: 'wifi' + i + '@example.com', studentId: 'WIFI' + i,
+      })));
+    assert.equal(results.filter(r => r.status === 200).length, 10);
+    assert.equal(results.filter(r => r.status === 429).length, 20);
+  } finally { await env.close(); }
+});
+
+test('15. Expired admin session and preserved CSV formats', async () => {
+  const { buildVotesCsv } = require('../src/adminService');
+  const env = await createTestEnv({ adminPassword: 'test-password' });
+  try {
+    const login = await fetch(env.baseUrl + '/api/admin/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test-password' }),
+    });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    env.setNow('2026-11-30T08:00:00Z');
+    assert.equal((await fetch(env.baseUrl + '/api/admin/overview', { headers: { Cookie: cookie } })).status, 401);
+    const rows = [{ fullName: '=formula', email: 'a@example.com', studentId: 'TEST123',
+      groupName: 'Alpha', projectTitle: 'Project', createdAt: '2026-11-30T03:00:00Z' }];
+    const cli = buildVotesCsv(rows);
+    const web = buildVotesCsv(rows, { includeProject: false });
+    assert.ok(cli.startsWith('\uFEFF'));
+    assert.ok(cli.includes('Đề tài'));
+    assert.ok(!web.includes('Đề tài'));
+    assert.ok(cli.includes("'=formula"));
+    assert.ok(cli.includes('2026-11-30 10:00:00'));
+  } finally { await env.close(); }
+});

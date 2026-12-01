@@ -2,10 +2,7 @@
 
 const net = require('node:net');
 
-function isLoopbackAddress(addr) {
-  if (!addr) return false;
-  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
-}
+const { isLoopbackAddress } = require('./network');
 
 /**
  * Lấy IP client an toàn cho Cloudflare Quick Tunnel:

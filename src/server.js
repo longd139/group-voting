@@ -15,12 +15,20 @@ function startServer() {
     console.log(`Website bình chọn nhóm đang chạy tại: http://${addr.address}:${addr.port}`);
     console.log(`Database SQLite: ${config.paths.dbFile}`);
     if (seeded) {
-      console.log('Đã khởi tạo đợt bình chọn mẫu và 6 nhóm (trạng thái mặc định: ĐÃ ĐÓNG).');
+      console.log('Đã khởi tạo đợt bình chọn mẫu và các nhóm mẫu (trạng thái mặc định: ĐÃ ĐÓNG).');
       console.log('Mở bình chọn bằng lệnh: npm run poll:open');
     }
     console.log('Chia sẻ qua Cloudflare Quick Tunnel (terminal khác):');
     console.log(`  cloudflared tunnel --url http://${addr.address}:${addr.port}`);
     console.log('====================================================');
+  });
+
+  server.on('error', (err) => {
+    console.error(err.code === 'EADDRINUSE'
+      ? 'Cổng đang được sử dụng. Dừng máy chủ cũ hoặc cấu hình PORT khác.'
+      : 'Không thể khởi động máy chủ: ' + err.message);
+    if (db.open) db.close();
+    process.exitCode = 1;
   });
 
   const shutdown = () => {
@@ -37,7 +45,10 @@ function startServer() {
 }
 
 if (require.main === module) {
-  startServer();
+  try { startServer(); } catch (err) {
+    console.error('Không thể mở máy chủ/database. Kiểm tra cấu hình và quyền ghi thư mục data. ' + err.message);
+    process.exitCode = 1;
+  }
 }
 
 module.exports = { startServer };

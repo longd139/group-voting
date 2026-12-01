@@ -5,17 +5,14 @@ const express = require('express');
 const { getLatestPoll, getPollStatus, getPollResults } = require('./db');
 const {
   setPollManualClosed,
-  sanitizeCsvCell,
-  formatVietnamDateTime,
+  buildVotesCsv,
 } = require('./adminService');
 const { syncGroupsFromSheet } = require('./sheetSync');
 const { createRateLimiter } = require('./rateLimit');
 
 const SESSION_COOKIE_NAME = 'voting_admin_session';
 
-function isLoopbackAddress(addr) {
-  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
-}
+const { isLoopbackAddress } = require('./network');
 
 /**
  * Chỉ cho phép truy cập trực tiếp từ localhost trên máy chủ.
@@ -44,7 +41,7 @@ function parseCookies(cookieHeader) {
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    cookies[key] = decodeURIComponent(val);
+    try { cookies[key] = decodeURIComponent(val); } catch { /* Ignore malformed cookies. */ }
   }
   return cookies;
 }
@@ -286,22 +283,7 @@ function createAdminRouter({ db, config, nowProvider = Date.now }) {
       )
       .all(poll.id);
 
-    const headers = ['STT', 'Họ và tên', 'Email', 'MSSV', 'Nhóm', 'Thời gian bỏ phiếu (GMT+7)'];
-    const lines = [headers.map(sanitizeCsvCell).join(',')];
-
-    rows.forEach((row, idx) => {
-      const record = [
-        idx + 1,
-        row.fullName,
-        row.email,
-        row.studentId,
-        row.groupName,
-        formatVietnamDateTime(row.createdAt),
-      ];
-      lines.push(record.map(sanitizeCsvCell).join(','));
-    });
-
-    const csvContent = '\uFEFF' + lines.join('\r\n') + '\r\n';
+    const csvContent = buildVotesCsv(rows, { includeProject: false });
     const stamp = new Date(nowProvider()).toISOString().slice(0, 19).replace(/[:T]/g, '-');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader(

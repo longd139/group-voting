@@ -5,9 +5,9 @@
 ## Cấu trúc thư mục
 
 - `src/config.js`: Cấu hình tập trung (cổng, tên đợt mẫu, quy tắc MSSV, giới hạn tần suất gửi phiếu).
-- `src/db.js`: Khởi tạo SQLite (`data/voting.db`), seed 1 đợt mẫu + 6 nhóm khi chạy lần đầu.
+- `src/db.js`: Khởi tạo SQLite (`data/voting.db`), seed 1 đợt mẫu + 5 nhóm khi chạy lần đầu.
 - `src/app.js`, `src/server.js`: Máy chủ Express phục vụ giao diện và API trên cùng cổng (mặc định `127.0.0.1:3000`).
-- `src/cli.js`, `src/adminService.js`: Công cụ quản lý hoàn toàn qua terminal máy chủ (không có trang admin web).
+- `src/cli.js`, `src/adminService.js`: Công cụ quản lý qua terminal; trang quản trị cục bộ nằm tại /admin.
 - `public/`: Giao diện HTML/CSS/JavaScript thuần, tiếng Việt, ưu tiên điện thoại.
 - `tests/voting.test.js`: Bộ kiểm thử tự động (chạy trên database tạm, không ảnh hưởng dữ liệu thật).
 
@@ -16,8 +16,8 @@
 ### 1. Cài đặt
 
 ```powershell
-cd D:\FPT\project\Web\group-voting
-npm install
+cd D:\TuAnhLiem\group-voting
+npm run setup
 ```
 
 ### 2. Chạy máy chủ (Terminal 1)
@@ -26,7 +26,7 @@ npm install
 npm start
 ```
 
-Khi chạy lần đầu, hệ thống tự tạo `data/voting.db` với **1 đợt mẫu (mặc định ĐÃ ĐÓNG)** và **6 nhóm mẫu**. Dữ liệu được giữ nguyên khi khởi động lại.
+Khi chạy lần đầu, hệ thống tự tạo `data/voting.db` với **1 đợt mẫu (mặc định ĐÃ ĐÓNG)** và **5 nhóm mẫu**. Dữ liệu được giữ nguyên khi khởi động lại.
 
 ### 3. Xem và sửa danh sách nhóm (Terminal 2)
 
@@ -146,3 +146,36 @@ npm test
 
 - **Giới hạn chống gian lận:** Hệ thống chỉ hạn chế bình chọn trùng theo thông tin tự khai báo (`UNIQUE(poll_id, email)` và `UNIQUE(poll_id, student_id)`), **không xác minh danh tính hoặc quyền sở hữu email/MSSV**. Không tuyên bố chống gian lận tuyệt đối.
 - **Giả định đơn giản:** Mặc định `src/config.js` chấp nhận MSSV 4–30 ký tự chữ/số (sau khi chuẩn hóa chữ hoa) và không giới hạn đuôi email. Có thể chỉnh trực tiếp trong `src/config.js` nếu cần siết theo quy ước của trường.
+
+## Vận hành
+Yêu cầu Node.js >=22. Cài dependency theo khóa phiên bản bằng npm run setup.
+Trên máy hiện tại, mở PowerShell thứ hai trong thư mục dự án và chạy:
+    ./.runtime/cloudflared.exe tunnel --url http://127.0.0.1:3000 --no-autoupdate
+Nhấn Ctrl+C ở từng cửa sổ để dừng máy chủ và tunnel. Link tunnel có thể đổi khi chạy lại.
+
+### Khôi phục bản sao lưu
+Chạy npm run poll:backup để sao lưu nhất quán.
+Dừng máy chủ và CLI trước khi khôi phục. Giữ toàn bộ thư mục data hiện tại ở một
+thư mục dự phòng, tạo data mới rồi chép bản sao lưu thành data/voting.db.
+Không dùng WAL/SHM cũ với database khôi phục. Chạy lại và đối chiếu bằng
+npm run poll:results trước khi quyết định xử lý bản dự phòng.
+
+### Cài đặt đã kiểm chứng trên Windows
+Chạy npm run setup. Lệnh này cài theo package-lock với lifecycle scripts bị tắt,
+sau đó mở SQLite trong bộ nhớ để xác minh binary có sẵn thực sự hoạt động.
+Gói better-sqlite3 13.2.0 kèm binary; npm ci thông thường trên máy Windows này
+vẫn kích hoạt node-gyp và lỗi do thiếu Visual Studio C++ Build Tools.
+Nếu kiểm tra binary thất bại trên nền tảng khác, không chạy ứng dụng trước khi
+cài toolchain phù hợp và chạy npm rebuild better-sqlite3 --ignore-scripts=false.
+Khi cập nhật dependency cần đánh giá lại việc dependency mới có cần install script không.
+
+## Kết quả kiểm chứng 2026-12-02
+- 15 bài kiểm thử tự động đạt trên Windows, Node 24.15.0; cài sạch bằng npm run setup cũng đạt.
+- 100 yêu cầu gửi phiếu đồng thời qua HTTP localhost, giả lập IP khác nhau: 100 phiếu được ghi (khoảng 0,3 giây).
+- 20 yêu cầu trùng thông tin: chỉ 1 phiếu mới, 19 phản hồi 409.
+- 30 yêu cầu kiểm tra cùng IP: 10 thành công, 20 bị giới hạn 429 theo cấu hình hiện tại.
+- Sao lưu/khôi phục database thử: đối chiếu toàn bộ polls/groups/votes và kết quả; integrity_check = ok.
+- Trình duyệt viewport 390x844: nhập thông tin, lỗi mạng, chọn thẻ nhóm, xác nhận, gửi phiếu, tải lại xác nhận; không tràn ngang.
+- Admin desktop: đăng nhập, xem phiếu, phiên thử hết hạn quay về đăng nhập.
+- CI đã cấu hình Windows/Linux và Node 22/24; chưa chạy trên GitHub.
+Đây là kiểm thử cục bộ với dữ liệu giả, không chứng minh tải thực qua Internet/tunnel hoặc trên điện thoại vật lý.

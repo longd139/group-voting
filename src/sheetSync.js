@@ -131,7 +131,7 @@ async function syncGroupsFromSheet(db, { sheetUrl, pollId, columnName = 'Tên nh
   }
 
   const csvUrl = buildGoogleSheetCsvUrl(sheetUrl);
-  const response = await fetch(csvUrl, { redirect: 'follow' });
+  const response = await fetch(csvUrl, { redirect: 'follow', signal: AbortSignal.timeout(15_000) });
   if (!response.ok) {
     throw new Error(`Không tải được Google Sheet (HTTP ${response.status}). Hãy đảm bảo Sheet đang bật chia sẻ "Ai có đường liên kết đều xem được".`);
   }
@@ -147,9 +147,8 @@ async function syncGroupsFromSheet(db, { sheetUrl, pollId, columnName = 'Tên nh
     throw new Error(`Cột "${columnName}" không có tên nhóm nào hợp lệ.`);
   }
 
-  const voteCount = db.prepare('SELECT COUNT(*) AS cnt FROM votes WHERE poll_id = ?').get(targetPoll.id).cnt;
-
   const syncTx = db.transaction(() => {
+    const voteCount = db.prepare('SELECT COUNT(*) AS cnt FROM votes WHERE poll_id = ?').get(targetPoll.id).cnt;
     if (voteCount === 0) {
       db.prepare('DELETE FROM groups WHERE poll_id = ?').run(targetPoll.id);
       const insert = db.prepare(
@@ -189,7 +188,7 @@ async function syncGroupsFromSheet(db, { sheetUrl, pollId, columnName = 'Tên nh
 
   return {
     pollId: targetPoll.id,
-    ...syncTx(),
+    ...syncTx.immediate(),
   };
 }
 

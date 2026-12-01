@@ -238,7 +238,9 @@
     }
   });
 
-  els.btnRefresh.addEventListener('click', () => loadOverview());
+  els.btnRefresh.addEventListener('click', () => {
+    loadOverview().catch(() => setAlert('error', 'Không kết nối được tới máy chủ. Vui lòng thử lại.'));
+  });
   els.btnOpenPoll.addEventListener('click', () => postAction('/api/admin/poll/open', 'Đã mở bình chọn.'));
   els.btnClosePoll.addEventListener('click', () => postAction('/api/admin/poll/close', 'Đã đóng bình chọn.'));
   els.btnSyncSheet.addEventListener('click', () => postAction('/api/admin/poll/sync-sheet', 'Đã đồng bộ Google Sheet.'));
